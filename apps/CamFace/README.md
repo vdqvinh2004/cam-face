@@ -1,0 +1,148 @@
+# cam-face app
+
+The user-space app. It unlocks the owner's own locked macOS session with the built-in camera, by typing the
+login password with HID key events, which reach whatever has focus. Read [SECURITY.md](../../SECURITY.md) first.
+
+## How it works
+
+1. **Recognition.**
+   - the built-in camera runs at 640×480 (falling back to 1280×720), and at most 20 frames/s are
+     processed. A face narrower than 60 px is rejected as `too_small`, so at VGA the furthest usable
+     distance is about half of what it is at 720p. The owner's first unlocks at VGA (2026-12-07, 2/2, about 2 s each) had
+     no `too_small` rejection. If `too_small` becomes common in the log, return to 1280×720 in
+     `FaceCamera.start` (`source/FaceEngine.swift`);
+   - Apple Vision finds faces and landmarks; only the face nearest the centre is used;
+   - five-point alignment;
+   - FaceLiVTv2-S FP32 Core ML ([model/MODEL.md](model/MODEL.md), CC BY-SA 4.0);
+   - a Face ID-style ring enrollment that stores about 11 samples.
+2. **Storage.** The gallery and the login password live in the login Keychain, reached only through
+   the `CamFaceVault` helper: service
+   `local.camface.app`, accounts `face-gallery` and `login-password`. The password is checked with
+   OpenDirectory before it is saved. No images are stored.
+3. **When an episode starts.** Scanning starts on its own when the Lock Screen comes back with the
+   display: lid open, or wake from display sleep (`trigger=wake`, retried once if the camera is
+   still starting). After a manual lock it starts on keyboard or mouse input at least 3 s after
+   locking (`trigger=activity`), never on the lock itself, because the owner is still in front of the
+   camera when they lock and walk away. Input starts at most one scan per lock or wake: after a scan
+   fails, the keys the owner types for the password do not start another one. The scan time is set in **Settings → Unlock → Face
+   scan time**: 5, 8, 12 (default), 20 or 30 s. The episode window is the scan time plus 3 s.
+4. **Match.** A match needs a score ≥ 0.45 on 3 frames, plus a liveness cue: a blink, or a head
+   turn that changes the nose/eye geometry. A match without that cue counts as `nomatch`.
+5. **Typing the password.** On a match, the app runs the episode preflight (same user, same audit
+   session, still locked, within 15 s, single candidate). It then reads the password and types
+   Command-A, the password and Return. Before **each** key it checks again that the same session is
+   still locked and that Secure Input is on (loginwindow turns it on while its password field has
+   focus). The first key also waits, up to 2 s, until the owner has not pressed a key for 0.5 s
+   (`owner_typing`), so it never lands in the middle of the owner's own typing. If either check fails, typing stops before the rest of the password and Return are sent,
+   and the log records `DELIVERY_ABORTED`. If the Mac is still locked at that point, face unlock
+   pauses. A `com.apple.screenIsUnlocked` notification confirms the unlock.
+   While scanning, a separate Face ID badge shows at the top centre of the Lock Screen, 10 pt below
+   the notch. It is kept apart from the notch, which is left free. It reads
+   "Scanning", then "Recognized" or "No match" / "No face seen" / "Password needed" (in the app language). Drawing above
+   the Lock Screen needs a private SkyLight space (no public API exists). The badge never takes focus or
+   mouse input. `APP_READY … lock_badge=false` means the space could not be created; unlocking still works.
+6. **Safety pause.** Face unlock pauses until the owner unlocks once with the password, in any of
+   these cases:
+   - after 3 `nomatch` episodes in a row;
+   - after the Mac restarts (the boot time changed);
+   - when the typed password did not unlock within 8 s. If the stored password is no longer correct
+     at the next manual unlock, it is deleted.
+
+cam-face is a Dock app with no menu bar icon. Closing its window keeps it running in the background,
+and face unlock keeps working. Click the Dock icon to show the window again. **Quit cam-face** in
+Settings → General, or Command-Q, quits it, and face unlock then stops until cam-face is opened
+again. Opening cam-face always shows its window, except a launch at login after setup is complete.
+That case counts as any launch within 2 min of the owner's console login (utmpx). The window is created
+and then closed at once, because a SwiftUI `Window` that was never created does not reopen from the
+Dock. `APP_READY … launch=login|user` records which case applied.
+## Interface, language and updates
+
+The interface follows the Cam Group design shared with CamLid through **CamKit**
+([cam-kit](https://github.com/vdqvinh2004/cam-kit), see its `DESIGN.md`): status labels, notice cards and the empty state come from CamKit.
+
+- Main window: **Overview** (state, setup checklist, unlock switch, lock to try), **Face** (model, ring
+  enrollment, test), **Password**, **Activity** (log).
+- **Settings** (Command-,): **General** (language, open at login, quit), **Unlock** (scan time),
+  **Updates**. The app menu has **About cam-face** and **Check for Updates…**.
+- Language: English or Vietnamese, following the system unless chosen in Settings → General. Strings are
+  English keys in `source/Resources/Localizable.xcstrings`; CamKit carries its own.
+- Updates: CamKit's GitHub release updater, as in CamLid. It reads public releases of
+  `vdqvinh2004/cam-face`, downloads `CamFace-<version>-macos-arm64.zip`, checks its SHA-256, the signature
+  (pinned leaf certificate), bundle ID and version, then swaps the app after it quits. Installing waits while
+  the camera is scanning or enrolling. Until that repository has a release, the check reports "No published
+  release was found".
+- Face model: `build.sh` bundles `model/` (downloaded by `model/fetch.sh`). A release build leaves it out and asks to download the model from the
+  `model-1` release asset (or to choose the file), and installs it in
+  `~/Library/Application Support/cam-face/Model` only if every file matches the pinned hashes
+  (`source/ModelStore.swift`).
+
+The icon is `icon/AppIcon.icon` (Icon Composer format, with a hand-drawn glyph), compiled by `actool`
+in `build.sh`.
+
+The log is `~/Library/Logs/cam-face.log`. It holds events, counts and scores only: no images,
+vectors or password. Settings live in UserDefaults `local.camface.app`: `enabled`, `guard` (the
+pause state) and `boot`.
+
+## Build and install
+
+```sh
+sh apps/CamFace/build.sh --install   # self-test (63 checks incl. model fixture), sign, copy to ~/Applications
+```
+
+`build.sh` fetches and checks the model (`model/fetch.sh`), builds the SwiftPM package (`Package.swift`, with
+CamKit pinned to an exact version), copies the `CamFace_CamFace` and `CamKit_CamKit` resource bundles into
+`Contents/Resources`, and sets the version (`version=` at the top of the script).
+
+The script signs with `CAMFACE_SIGN_IDENTITY`, or the project certificate (`F13E5527…`) if it is present, else
+ad hoc. The project certificate has no Team ID (there is no Apple Developer account), so the login
+keychain trusts each binary by cdhash. All Keychain access therefore goes through `CamFaceVault`
+(`vault/Vault.swift`), which is copied into `Contents/Helpers`. `build.sh` recompiles it only when its
+source changes, so after one "Always Allow" per item, app rebuilds no longer ask. The vault serves only a
+parent process that satisfies cam-face's designated requirement; `build.sh` checks that it refuses a
+shell. `CamFace --vault-probe` reports whether the items exist without reading them.
+
+## Setup
+
+1. Open `CamFace.app`.
+2. In **Overview → Setup**:
+   - press **Allow Camera**;
+   - press **Request Accessibility** and enable cam-face in System Settings → Privacy & Security →
+     Accessibility;
+   - quit and reopen the app if the status does not update.
+3. In **Face**, press **Enroll Face**: look straight, then turn your head until the ring is green. Use
+   **Test Recognition** to check, and blink during the check.
+4. In **Password**, type the Mac password and press **Check and Save**.
+5. In **Overview**, turn on **Unlock with your face** and, if you want, **Settings → General → Open at Login**.
+6. Press **Lock Screen to Try** (or Control-Command-Q). Wait about 3 s, tap Shift or move the
+   mouse, then look at the camera and blink.
+
+Control rounds to run after that: cover the camera, show a photo on a phone, and let another person
+try. Each round should stay locked, and the third `nomatch` should pause face unlock.
+
+## Releases
+
+`sh apps/CamFace/release.sh` builds `dist/CamFace-<version>-macos-arm64.zip` (without the model) and the
+`model-1` asset `facelivtv2-s-fp32.mlmodelc.zip`, each with a `.sha256`. It needs the project certificate,
+because in-app updates accept only an app signed with it.
+
+## Results
+
+Two face unlocks of the owner's session on macOS 27.0.1 (2026-12-07): the camera worked while locked, and HID
+typing (including Command-A) was accepted at the Lock Screen.
+
+## Known gaps
+
+- No control round yet (covered camera, photo, another person); the failure and restart pauses and the
+  lid-open (`wake`) trigger are untested on the device.
+- Thresholds (match 0.45, blink 0.65/0.85, head range 0.10) are uncalibrated, and no false-accept
+  rate has been measured. A video or a mask can pass.
+- Keystrokes go to whatever has focus. The per-key check narrows the gap to about one key (about
+  30 ms) but does not close it. Secure Input is a system-wide flag that any app can turn on, so it
+  only hints that the Lock Screen field has focus. Swift copies of the password are not
+  zeroized.
+- Not verified yet: whether macOS 27 turns Secure Input on at the Lock Screen. If it does not, every
+  delivery stops with `secure_input_off`.
+- If typing stops mid-way while the Mac is still locked, the typed characters stay in the field.
+  Clear the field before typing the password by hand.
+- `CGSSessionScreenIsLocked` and the audit-session key are undocumented hints. The lock-screen badge uses
+  private SkyLight calls (`SLSSpaceCreate`, absolute level 400) and is unverified on macOS 27.

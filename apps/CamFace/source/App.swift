@@ -1,0 +1,685 @@
+import AVFoundation
+import AppKit
+import CamKit
+import ServiceManagement
+import SwiftUI
+
+// cam-face: unlocks the owner's own locked macOS session with the built-in camera (owner decision
+// 2026-12-07: real Mac, main account, user-space app, basic anti-photo, failure limit, centre face).
+// Not a hardware-bound unlock; see Unlock.swift and SECURITY.md.
+
+@MainActor @Observable final class AppModel {
+    struct Entry: Identifiable { let id: Int; let text: String }
+    enum Activity { case idle, enrolling, testing, unlocking }
+
+    private(set) var activity = Activity.idle
+    private var gallery: [[Float]]?
+    var enrolled: Bool { gallery != nil }
+    private(set) var sampleCount = 0
+    private(set) var message = ""
+    // Live camera state, shown only while the camera runs.
+    private(set) var session: SessionBox?
+    private(set) var imageSize = CGSize(width: 16, height: 9)
+    private(set) var boxes: [FaceBox] = []
+    private(set) var marker: CGPoint?
+    private(set) var covered: [Bool] = []
+    private(set) var centerCount = 0
+    private(set) var score: Float?
+
+    private(set) var passwordSaved = SecretStore.password.exists()
+    private(set) var passwordMessage: String?
+    private(set) var trusted = KeyDelivery.trusted
+    private(set) var camera = AVCaptureDevice.authorizationStatus(for: .video)
+    private(set) var loginItem = SMAppService.mainApp.status
+    private(set) var limits: UnlockGuard
+    private(set) var episodeText = EpisodePolicy.State.idle.rawValue
+    private(set) var locked = false
+    private(set) var entries: [Entry] = []
+    static let scanChoices = [5, 8, 12, 20, 30]
+    /// Seconds the camera looks for the owner in one lock episode (owner setting).
+    var scanSeconds: Int {
+        didSet { UserDefaults.standard.set(scanSeconds, forKey: "scanSeconds") }
+    }
+    var enabled: Bool {
+        didSet {
+            UserDefaults.standard.set(enabled, forKey: "enabled")
+            if !enabled { cancelEpisode("disabled") }
+        }
+    }
+
+    /// The face model is in the app or installed and matches its pinned hashes (ModelStore).
+    private(set) var modelReady = ModelStore.current() != nil
+    private(set) var modelBusy = false
+    private(set) var modelMessage: String?
+    /// Settings › General › Language. System follows macOS.
+    var language: CamLanguageChoice {
+        didSet {
+            UserDefaults.standard.set(language.rawValue, forKey: "language")
+            CamLanguage.isVietnamese = CamLanguage.resolve(language)
+        }
+    }
+    @ObservationIgnored private(set) lazy var updates: UpdateController = {
+        let updates = UpdateController(identity: .camFace) { [weak self] in
+            // Replacing the app while the camera runs would end a scan or an enrollment half way.
+            UpdateSafety(installBlocker: (self?.busy ?? false) || (self?.policy.active ?? false) ? "cameraBusy" : nil)
+        }
+        updates.onInstallLaunched = { NSApp.terminate(nil) }
+        return updates
+    }()
+
+    var cameraAllowed: Bool { camera == .authorized }
+    var setupComplete: Bool { passwordSaved && enrolled && trusted && cameraAllowed && modelReady }
+    var ready: Bool { enabled && setupComplete }
+    var busy: Bool { activity != .idle }
+
+    @ObservationIgnored private let faceCamera = FaceCamera(modelURL: { ModelStore.current() })
+    @ObservationIgnored private var policy = EpisodePolicy()
+    @ObservationIgnored private let hud = LockScreenHUD()
+    @ObservationIgnored private var tokens: [NSObjectProtocol] = []
+    @ObservationIgnored private var timer: Timer?
+    /// A login launch closes the window once, on its first appearance (see `MainView`).
+    @ObservationIgnored var windowHiddenAtLogin = false
+    @ObservationIgnored private var lockedAt: UInt64 = 0
+    @ObservationIgnored private var lastEnd: UInt64 = 0
+    /// One activity-started scan per lock or wake: after a failed scan the owner types the password, and
+    /// those keys must not start another scan that could type over them.
+    @ObservationIgnored private var activityArmed = false
+    @ObservationIgnored private let logURL = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/Logs/cam-face.log")
+
+    init() {
+        let defaults = UserDefaults.standard
+        let choice = defaults.string(forKey: "language").flatMap(CamLanguageChoice.init(rawValue:)) ?? .system
+        language = choice
+        CamLanguage.isVietnamese = CamLanguage.resolve(choice)
+        enabled = defaults.bool(forKey: "enabled")
+        let storedScan = defaults.integer(forKey: "scanSeconds")
+        scanSeconds = Self.scanChoices.contains(storedScan) ? storedScan : 12
+        limits = defaults.data(forKey: "guard").flatMap { try? JSONDecoder().decode(UnlockGuard.self, from: $0) } ?? UnlockGuard()
+        // Interactive while the owner is at the desktop: after a rebuild the login keychain may ask once
+        // here instead of silently failing later at the Lock Screen.
+        let stored = SecretStore.gallery.read(interactive: true)
+        let passwordAccess = passwordSaved ? SecretStore.password.read(interactive: true).status : errSecItemNotFound
+        if let data = stored.data, let saved = GalleryCodec.decode(data) { gallery = saved; sampleCount = saved.count }
+        message = enrolled ? tr("Your face is enrolled.") : tr("No face enrolled yet.")
+        locked = SessionSnapshot.current()?.locked ?? false
+        record("APP_READY pid=\(getpid()) enabled=\(enabled) enrolled=\(enrolled) samples=\(sampleCount) password=\(passwordSaved) trusted=\(trusted) camera=\(cameraAllowed) paused=\(limits.paused?.rawValue ?? "no") lock_badge=\(hud.aboveLockScreen) password_access=\(passwordAccess) launch=\(AppDelegate.launchedAtLogin ? "login" : "user")")
+        ModelStore.adoptBundled()
+        // After a restart the owner must unlock once with the password, like Touch ID.
+        if let boot = bootTime() {
+            if let previous = defaults.object(forKey: "boot") as? Int, abs(previous - boot) > 60 {
+                updateGuard { $0.restarted() }
+                record("RESTART_DETECTED paused=restart")
+            }
+            defaults.set(boot, forKey: "boot")
+        }
+
+        let distributed = DistributedNotificationCenter.default()
+        tokens.append(distributed.addObserver(forName: .init("com.apple.screenIsLocked"), object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { self.screenLocked() }
+        })
+        tokens.append(distributed.addObserver(forName: .init("com.apple.screenIsUnlocked"), object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { self.screenUnlocked() }
+        })
+        let workspace = NSWorkspace.shared.notificationCenter
+        // Lid open / display wake shows the Lock Screen by itself: scan without waiting for a key.
+        tokens.append(workspace.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { self.wake() }
+        })
+        tokens.append(workspace.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { self.cancelEpisode("display-sleep") }
+        })
+        tokens.append(workspace.addObserver(forName: NSWorkspace.sessionDidResignActiveNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { self.cancelEpisode("session-resigned") }
+        })
+        tokens.append(NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { self.refresh() }
+        })
+        timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in
+            MainActor.assumeIsolated { self.tick() }
+        }
+    }
+
+    func refresh() {
+        trusted = KeyDelivery.trusted
+        camera = AVCaptureDevice.authorizationStatus(for: .video)
+        loginItem = SMAppService.mainApp.status
+        passwordSaved = SecretStore.password.exists()
+        if !modelReady { modelReady = ModelStore.current() != nil }
+        updates.refreshSafety()
+        if enabled && !setupComplete { enabled = false; record("DISABLED reason=setup-incomplete") }
+    }
+
+    // MARK: Camera
+
+    func requestCamera() {
+        AVCaptureDevice.requestAccess(for: .video) { _ in Task { @MainActor in self.refresh() } }
+    }
+
+    private func run(_ mode: CameraMode, _ activity: Activity, seconds: Double,
+                     finished: @escaping @MainActor @Sendable (CameraOutcome) -> Void) {
+        self.activity = activity
+        boxes = []; marker = nil; score = nil; covered = []; centerCount = 0
+        faceCamera.start(mode, seconds: seconds, ready: { box in
+            Task { @MainActor in if self.activity != .idle { self.session = box } }
+        }, report: { report in
+            Task { @MainActor in self.apply(report) }
+        }, finished: { outcome in
+            Task { @MainActor in
+                self.activity = .idle; self.session = nil; self.boxes = []; self.marker = nil
+                finished(outcome)
+            }
+        })
+    }
+
+    private func apply(_ report: FrameReport) {
+        guard activity != .idle else { return }
+        if activity != .unlocking { message = report.message }
+        imageSize = report.imageSize
+        boxes = report.boxes
+        marker = report.marker
+        if !report.covered.isEmpty { covered = report.covered; centerCount = report.centerCount }
+        if report.score != nil { score = report.score }
+    }
+
+    func enroll() {
+        guard !busy, cameraAllowed, !locked else { return }
+        message = tr("Look straight at the camera…")
+        record("ENROLL_START")
+        run(.enroll, .enrolling, seconds: 45) { [self] outcome in
+            let saved = outcome.gallery.map { SecretStore.gallery.save(GalleryCodec.encode($0)) } ?? false
+            if saved, let new = outcome.gallery {
+                gallery = new; sampleCount = new.count
+                message = outcome.reason == "enrollment_complete"
+                    ? trf("Face enrolled (%lld samples, stored in the Keychain).", new.count)
+                    : trf("Partly enrolled (%lld%% of the ring). Enroll again to complete the ring.", Int(outcome.coverage*100))
+            } else {
+                message = outcome.gallery == nil ? tr("Enrollment didn’t finish. It needs at least 3 samples looking straight ahead.")
+                    : tr("The samples couldn’t be saved to the Keychain.")
+            }
+            record("ENROLL_END reason=\(outcome.reason) samples=\(outcome.gallery?.count ?? 0) ring=\(Int(outcome.coverage*100))% missing_directions=\(outcome.missingSectors) saved=\(saved) rejected=\(Self.counts(outcome.rejected))")
+        }
+    }
+
+    /// Same rule as unlocking, including the liveness cue.
+    func test() {
+        guard !busy, cameraAllowed, let gallery else { return }
+        record("TEST_START")
+        run(.compare(gallery), .testing, seconds: 15) { [self] outcome in
+            var parts = [outcome.decision == .match ? tr("Test: MATCH") : trf("Test: no match (%@)", outcome.decision.rawValue)]
+            if let best = outcome.best { parts.append(trf("best score %@", String(format: "%.2f", best))) }
+            if outcome.blink { parts.append(tr("blink seen")) }
+            if outcome.headTurned { parts.append(tr("head turn seen")) }
+            message = parts.joined(separator: ", ") + "."
+            record("TEST_END \(Self.summary(outcome))")
+        }
+    }
+
+    func stop() { faceCamera.stop("user_stop") }
+
+    func forget() {
+        guard !busy else { return }
+        enabled = false
+        SecretStore.gallery.remove()
+        gallery = nil; sampleCount = 0; covered = []
+        message = tr("The face samples were removed.")
+        record("TEMPLATE_REMOVED")
+    }
+
+    // MARK: Password and permissions
+
+    func savePassword(_ password: String) {
+        // Checked against the account first so a typo is never typed at the lock screen.
+        guard PasswordCheck.verify(password) else {
+            passwordMessage = trf("That isn’t the password of the account %@.", NSUserName())
+            record("PASSWORD_REJECTED"); return
+        }
+        cancelEpisode("password-changed")
+        passwordSaved = SecretStore.password.save(Data(password.utf8)) && SecretStore.password.exists()
+        passwordMessage = passwordSaved ? tr("Checked and saved in the Keychain.") : tr("It couldn’t be saved to the Keychain.")
+        if passwordSaved, limits.paused == .submissionFailed { updateGuard { $0.manualUnlock() } }
+        record(passwordSaved ? "PASSWORD_SAVED" : "PASSWORD_SAVE_FAILED")
+    }
+
+    func removePassword() {
+        enabled = false
+        SecretStore.password.remove()
+        passwordSaved = SecretStore.password.exists()
+        passwordMessage = nil
+        record("PASSWORD_REMOVED")
+    }
+
+    func requestTrust() {
+        _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+        _ = CGRequestPostEventAccess()
+        refresh()
+    }
+
+    func setLoginItem(_ on: Bool) {
+        do {
+            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+        } catch { record("LOGIN_ITEM_FAILED \(error.localizedDescription)") }
+        loginItem = SMAppService.mainApp.status
+        if loginItem == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
+    }
+
+    func lockNow() { lockScreenNow() }
+
+    // MARK: Model
+
+    func downloadModel() {
+        guard !modelBusy else { return }
+        modelBusy = true; modelMessage = tr("Downloading the face model (18 MB) from GitHub…")
+        record("MODEL_DOWNLOAD_START")
+        Task {
+            let failure: String?
+            do { try await ModelStore.downloadAndInstall(); failure = nil } catch {
+                failure = (error as? ModelStore.Failure)?.rawValue ?? "modelDownloadFailed"
+            }
+            modelBusy = false
+            modelReady = ModelStore.current() != nil
+            modelMessage = modelReady ? tr("The face model is installed and checked.") : Self.modelFailureText(failure)
+            record("MODEL_DOWNLOAD_END ready=\(modelReady) failure=\(failure ?? "none")")
+        }
+    }
+
+    func importModel(_ url: URL) {
+        let failure: String?
+        do { try ModelStore.install(from: url); failure = nil } catch {
+            failure = (error as? ModelStore.Failure)?.rawValue ?? "modelMismatch"
+        }
+        modelReady = ModelStore.current() != nil
+        modelMessage = modelReady ? tr("The face model is installed and checked.") : Self.modelFailureText(failure)
+        record("MODEL_IMPORT ready=\(modelReady) failure=\(failure ?? "none")")
+    }
+
+    private static func modelFailureText(_ failure: String?) -> String {
+        failure == "modelMismatch" ? tr("That file isn’t the expected face model, so nothing was installed.")
+            : tr("The face model couldn’t be downloaded. Check the connection and try again, or choose the file yourself.")
+    }
+
+    // MARK: Lock episodes
+
+    private func screenLocked() {
+        locked = true; lockedAt = uptime(); activityArmed = true
+        if activity == .enrolling || activity == .testing { faceCamera.stop("locked") }
+        refresh()
+        record("LOCKED ready=\(ready) paused=\(limits.paused?.rawValue ?? "no")")
+    }
+
+    /// Recognition starts on wake, or on keyboard/mouse activity at the lock screen, never on the lock
+    /// itself: the owner is still in front of the camera when they lock and walk away.
+    private func tick() {
+        guard locked, activityArmed, ready, limits.paused == nil, !policy.active, activity == .idle else { return }
+        let now = uptime()
+        guard now >= lockedAt + 3_000_000_000, now >= lastEnd + 2_000_000_000,
+              let idle = idleSeconds(), idle < 1 else { return }
+        startEpisode("activity")
+    }
+
+    private func wake() {
+        // A wake is a fresh approach to the Mac; a wake during a running scan is not.
+        guard !policy.active, activity == .idle else { return }
+        activityArmed = true
+        // Give the Lock Screen and the camera a moment after the display comes back.
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(700))
+            startEpisode("wake")
+        }
+    }
+
+    private func startEpisode(_ trigger: String) {
+        guard locked || SessionSnapshot.current()?.locked == true, !policy.active, activity == .idle else { return }
+        locked = true
+        trusted = KeyDelivery.trusted
+        let snapshot = SessionSnapshot.current()
+        policy.window = UInt64(scanSeconds + 3)*1_000_000_000
+        guard let gallery, let id = policy.lock(now: uptime(), session: snapshot, armed: ready && limits.paused == nil) else {
+            lastEnd = uptime()
+            record("EPISODE_REFUSED trigger=\(trigger) ready=\(ready) paused=\(limits.paused?.rawValue ?? "no") locked_flag=\(snapshot?.locked.description ?? "unknown")")
+            sync(); return
+        }
+        activityArmed = false
+        record("EPISODE_START id=\(id) trigger=\(trigger)")
+        hud.show(.scanning)
+        sync()
+        // The episode window adds 3 s to the scan time for preflight and typing.
+        run(.compare(gallery), .unlocking, seconds: Double(scanSeconds)) { [self] outcome in
+            lastEnd = uptime()
+            record("EPISODE_RESULT id=\(id) \(Self.summary(outcome))")
+            switch outcome.decision {
+            case .match: hud.show(.matched); submit(id)
+            case .nomatch:
+                _ = policy.recognized(false, episode: id, now: uptime())
+                if policy.state == .mismatch {
+                    updateGuard { $0.mismatch() }
+                    record("MISMATCH failures=\(limits.failures)" + (limits.paused != nil ? " paused=failures" : ""))
+                }
+            case .unavailable:
+                policy.unavailable(episode: id)
+                // Right after a wake the camera can still be starting: try once more.
+                if trigger == "wake", outcome.reason.hasPrefix("camera") {
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .seconds(1))
+                        startEpisode("wake-retry")
+                    }
+                }
+            }
+            switch policy.state {
+            case .submitting, .unlockObserved, .cancelled: break // the unlock handler owns the badge
+            case .mismatch: badgeFailure(limits.paused != nil ? tr("Password needed") : tr("No match"))
+            case .unavailable: badgeFailure(tr("No face seen"))
+            case .unlockNotObserved: badgeFailure(tr("Password needed"))
+            default: badgeFailure(tr("Try again"))
+            }
+            sync()
+        }
+    }
+
+    private func submit(_ id: UInt64) {
+        guard policy.recognized(true, episode: id, now: uptime()) else {
+            record("RECOGNITION_LATE id=\(id) state=\(policy.state.rawValue)"); return
+        }
+        // Re-read the session right before the secret is touched.
+        let reference = SessionSnapshot.current()
+        guard policy.preflight(episode: id, now: uptime(), current: reference), let reference else {
+            record("PREFLIGHT_REFUSED id=\(id) state=\(policy.state.rawValue)"); return
+        }
+        let (data, status) = SecretStore.password.read()
+        guard let secret = data else {
+            policy.submissionTimedOut(episode: id)
+            record("PASSWORD_UNAVAILABLE id=\(id) status=\(status)"); return
+        }
+        let outcome = KeyDelivery.type(secret) { KeyDelivery.lockScreenCheck(reference) }
+        if case .refused(_, let at) = outcome {
+            // Stopped before Return. Pause only if part of the password may sit in the field.
+            policy.submissionTimedOut(episode: id)
+            let stillLocked = SessionSnapshot.current()?.locked == true
+            let pause = stillLocked && at > 0
+            if pause { updateGuard { $0.submissionFailed() } }
+            record("DELIVERY_ABORTED id=\(id) \(outcome.log) still_locked=\(stillLocked)" + (pause ? " paused=submission_failed" : ""))
+            sync(); return
+        }
+        record("SUBMITTED id=\(id) keys_checked=each")
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(8))
+            policy.submissionTimedOut(episode: id)
+            if policy.state == .unlockNotObserved, policy.episode == id {
+                updateGuard { $0.submissionFailed() }
+                record("UNLOCK_NOT_OBSERVED id=\(id) paused=submission_failed")
+                badgeFailure(tr("Password needed"))
+            }
+            sync()
+        }
+    }
+
+    private func screenUnlocked() {
+        locked = false
+        let before = policy.state
+        policy.unlocked()
+        if activity == .unlocking { faceCamera.stop("unlocked") }
+        if before == .submitting && policy.state == .unlockObserved {
+            updateGuard { $0.faceUnlocked() }
+            record("FACE_UNLOCK id=\(policy.episode)")
+            hud.show(.matched, hideAfter: 0.8)
+        } else {
+            hud.hide()
+            let wasPaused = limits.paused
+            updateGuard { $0.manualUnlock() }
+            record("MANUAL_UNLOCK id=\(policy.episode) state=\(policy.state.rawValue) cleared=\(wasPaused?.rawValue ?? "none")")
+            // A typed password that did not unlock is most often a changed password: re-check it now.
+            if wasPaused == .submissionFailed, let data = SecretStore.password.read(interactive: true).data,
+               !PasswordCheck.verify(String(decoding: data, as: UTF8.self)) {
+                removePassword()
+                passwordMessage = tr("The saved password no longer worked, so it was removed. Enter it again.")
+                record("PASSWORD_STALE_REMOVED")
+            }
+        }
+        sync()
+    }
+
+    private func cancelEpisode(_ reason: String) {
+        let before = policy.state
+        policy.cancel()
+        if activity == .unlocking { faceCamera.stop(reason) }
+        hud.hide()
+        if before != policy.state { record("EPISODE_CANCELLED id=\(policy.episode) reason=\(reason)") }
+        sync()
+    }
+
+    /// Failure badge only while still locked; it must not linger on the desktop.
+    private func badgeFailure(_ text: String) {
+        if locked && SessionSnapshot.current()?.locked == true { hud.show(.failed(text), hideAfter: 2) } else { hud.hide() }
+    }
+
+    private func updateGuard(_ change: (inout UnlockGuard) -> Void) {
+        change(&limits)
+        UserDefaults.standard.set(try? JSONEncoder().encode(limits), forKey: "guard")
+    }
+
+    private func sync() { episodeText = policy.state.rawValue }
+
+    // MARK: Log (events, counts and scores only: no images, vectors or secrets)
+
+    private static func summary(_ o: CameraOutcome) -> String {
+        "result=\(o.decision.rawValue) reason=\(o.reason) hits=\(o.hits)/\(o.scored) best=\(o.best.map { String(format: "%.2f", $0) } ?? "-") blink=\(o.blink) head=\(o.headTurned) rejected=\(counts(o.rejected))"
+    }
+    private static func counts(_ c: [String: Int]) -> String {
+        c.sorted { $0.value > $1.value }.map { "\($0.key):\($0.value)" }.joined(separator: ",")
+    }
+
+    private func record(_ text: String) {
+        let line = "\(ISO8601DateFormatter().string(from: Date())) \(text)"
+        entries.append(Entry(id: entries.count, text: line))
+        if entries.count > 300 { entries.removeFirst(entries.count - 300) }
+        guard let data = (line + "\n").data(using: .utf8) else { return }
+        if let handle = try? FileHandle(forWritingTo: logURL) {
+            handle.seekToEndOfFile(); handle.write(data); try? handle.close()
+        } else {
+            FileManager.default.createFile(atPath: logURL.path, contents: data, attributes: [.posixPermissions: 0o600])
+        }
+    }
+}
+
+
+@main enum Entry {
+    static func main() {
+        let arguments = CommandLine.arguments.dropFirst()
+        if arguments.first == "--hud-preview" { HUDPreview.run() }
+        if arguments.first == "--vault-probe" { // attributes only: never shows a keychain dialog
+            print("VAULT_PROBE password=\(SecretStore.password.exists()) gallery=\(SecretStore.gallery.exists())")
+            exit(0)
+        }
+        if arguments.first == "--self-test" {
+            let rest = Array(arguments.dropFirst())
+            exit(SelfTest.run(model: rest.first, fixtures: rest.dropFirst().first) ? 0 : 1)
+        }
+        CamFaceApp.main()
+    }
+}
+
+// MARK: - Self-test
+
+enum SelfTest {
+    static func run(model modelPath: String?, fixtures: String?) -> Bool {
+        var passed = 0, failed = 0
+        func check(_ ok: Bool, _ name: String) { if ok { passed += 1 } else { failed += 1; print("FAIL \(name)") } }
+
+        // Alignment
+        let identity = FaceMath.fit(FaceMath.template)!
+        check(abs(identity.a - 1) < 1e-9 && abs(identity.b) < 1e-9 && abs(identity.tx) < 1e-6, "fit-identity")
+        let shifted = FaceMath.template.map { FacePoint(x: $0.x*1.5 + 30, y: $0.y*1.5 + 20) }
+        let t = FaceMath.fit(shifted)!
+        let back = t.inverse(.init(x: 10, y: 5))
+        check(abs(back.x - 45) < 1e-6 && abs(back.y - 27.5) < 1e-6, "fit-scale-translate")
+        let pose = FaceMath.pose(FaceMath.template)
+        check(abs(pose.h) < 0.01 && pose.v > 0.5 && pose.v < 0.65, "pose-frontal")
+
+        // Crop: R = x, G = y, B = 50 in a 250×200 BGRA image.
+        let w = 250, h = 200
+        var pixels = [UInt8](repeating: 255, count: w*h*4)
+        for y in 0..<h { for x in 0..<w { pixels[(y*w + x)*4] = 50; pixels[(y*w + x)*4 + 1] = UInt8(y); pixels[(y*w + x)*4 + 2] = UInt8(x) } }
+        let aligned = pixels.withUnsafeBytes { FaceMath.crop(bgra: $0, width: w, height: h, rowBytes: w*4, transform: t) }
+        let plane = 112*112, index = 5*112 + 10 // row 5, column 10 → source (45, 27.5)
+        check(abs(aligned.tensor[index] - Float(45/127.5 - 1)) < 1e-4 && abs(aligned.tensor[plane + index] - Float(27.5/127.5 - 1)) < 1e-4
+              && abs(aligned.tensor[2*plane + index] - Float(50/127.5 - 1)) < 1e-4, "crop-rgb-order")
+        check(aligned.outside == 0, "crop-inside")
+        let far = FaceMath.Similarity(a: 1, b: 0, tx: -1000, ty: 0)
+        check(pixels.withUnsafeBytes { FaceMath.crop(bgra: $0, width: w, height: h, rowBytes: w*4, transform: far) }.outside == 1, "crop-outside")
+
+        // Enrollment (synthetic unit vectors; owner ≈ e0, stranger = e1)
+        func vector(_ i: Int, noise: Float = 0) -> [Float] {
+            var v = [Float](repeating: 0, count: 512); v[i] = 1; v[(i + 7) % 512] = noise
+            return FaceMath.normalized(v)!
+        }
+        var e = Enrollment()
+        check(e.add(vector(0), h: -0.3, v: 0.6) == .lookStraight, "enroll-center-first")
+        check(e.add(vector(0, noise: 0.1), h: 0, v: 0.6) == .accepted, "enroll-center-1")
+        check(e.add(vector(1), h: 0, v: 0.6) == .differentFace, "enroll-center-stranger")
+        _ = e.add(vector(0, noise: 0.2), h: 0.02, v: 0.61); _ = e.add(vector(0, noise: 0.15), h: -0.02, v: 0.59)
+        check(e.centerDone && abs((e.baseline ?? 0) - 0.6) < 1e-9 && e.coverage == 0, "enroll-baseline")
+        check(e.add(vector(0, noise: 0.5), h: 0.1, v: 0.6) == .turnMore, "enroll-turn-more")
+        check(e.add(vector(1), h: -0.3, v: 0.6) == .differentFace && e.coverage == 0, "enroll-side-stranger")
+        check(e.add(vector(0, noise: 0.5), h: -0.3, v: 0.6) == .accepted && e.covered[0] && e.covered[1] && e.covered[59], "enroll-right")
+        check(e.add(vector(0, noise: 0.5), h: -0.3, v: 0.6) == .covered && e.missingSectors == 7, "enroll-sector-once")
+        for degrees in stride(from: 0.0, to: 360, by: 3) { // one slow head circle
+            let a = degrees*Double.pi/180, x = 1.2*cos(a), y = 1.2*sin(a)
+            _ = e.add(vector(0, noise: 0.4), h: -x*0.20, v: 0.6 - y*(y >= 0 ? 0.08 : 0.10))
+        }
+        check(e.complete && e.coverage == 1 && e.gallery.count == 11, "enroll-circle-complete")
+
+        // Liveness: a still photo (landmark jitter only) must not pass; a blink or a head turn must.
+        var still = Liveness()
+        for i in 0..<40 { still.add(eye: 0.30 + (i % 2 == 0 ? 0.02 : -0.02), h: i % 2 == 0 ? 0.03 : -0.03) }
+        check(!still.live, "liveness-still-photo")
+        var blink = Liveness()
+        for eye in [0.30, 0.31, 0.12, 0.10, 0.29] { blink.add(eye: eye, h: 0) }
+        check(blink.blink && blink.live, "liveness-blink")
+        var halfBlink = Liveness()
+        for eye in [0.30, 0.31, 0.12, 0.20] { halfBlink.add(eye: eye, h: 0) }
+        check(!halfBlink.blink, "liveness-blink-needs-reopen")
+        var turn = Liveness()
+        for i in 0..<10 { turn.add(eye: nil, h: Double(i)*0.02) }
+        check(turn.headTurned && !turn.blink, "liveness-head-turn")
+
+        // Decision
+        var p = MatchPolicy()
+        check(!p.add(0.5) && !p.add(0.2) && !p.add(0.46) && p.add(0.9), "policy-three-hits")
+        check(!p.accepted && p.decision(cancelled: false) == .unavailable, "policy-match-needs-liveness")
+        var photo = p; _ = photo.add(0.9)
+        check(photo.decision(cancelled: false) == .nomatch, "policy-still-match-counts-as-nomatch")
+        p.liveness = blink
+        check(p.accepted && p.decision(cancelled: false) == .match, "policy-match-live")
+        var q = MatchPolicy()
+        for _ in 0..<5 { _ = q.add(0.3) }
+        check(q.decision(cancelled: false) == .nomatch && q.decision(cancelled: true) == .unavailable, "policy-nomatch")
+        var r = MatchPolicy(); _ = r.add(0.9)
+        check(r.decision(cancelled: false) == .unavailable, "policy-too-few")
+        check(FaceMath.best(vector(0), gallery: [vector(1), vector(0, noise: 0.1)]) > 0.99, "gallery-best")
+
+        // Episode policy
+        let s = SessionSnapshot(uid: 501, audit: 100, onConsole: true, locked: true)
+        let window = EpisodePolicy().window
+        var ep = EpisodePolicy()
+        check(ep.lock(now: 0, session: s, armed: true) == 1 && ep.active, "episode-start")
+        check(ep.recognized(true, episode: 1, now: 1) && ep.preflight(episode: 1, now: 2, current: s), "episode-preflight")
+        check(!ep.preflight(episode: 1, now: 3, current: s), "episode-single-candidate")
+        ep.unlocked(); check(ep.state == .unlockObserved && !ep.active, "episode-unlock-observed")
+        ep = EpisodePolicy(); _ = ep.lock(now: 0, session: s, armed: true)
+        check(!ep.recognized(false, episode: 1, now: 1) && ep.state == .mismatch && !ep.preflight(episode: 1, now: 2, current: s), "episode-mismatch")
+        ep = EpisodePolicy(); _ = ep.lock(now: 0, session: s, armed: true)
+        check(!ep.recognized(true, episode: 1, now: window + 1) && ep.state == .expired, "episode-expired")
+        ep = EpisodePolicy()
+        check(ep.lock(now: 0, session: s, armed: false) == nil && ep.state == .refused, "episode-not-armed")
+        check(ep.lock(now: 0, session: SessionSnapshot(uid: 501, audit: 100, onConsole: true, locked: false), armed: true) == nil, "episode-not-locked")
+        ep = EpisodePolicy(); _ = ep.lock(now: 0, session: s, armed: true); _ = ep.recognized(true, episode: 1, now: 1)
+        check(!ep.preflight(episode: 1, now: 2, current: SessionSnapshot(uid: 501, audit: 101, onConsole: true, locked: true)), "episode-session-changed")
+        ep = EpisodePolicy(); _ = ep.lock(now: 0, session: s, armed: true); _ = ep.recognized(true, episode: 1, now: 1)
+        check(!ep.preflight(episode: 1, now: 2, current: SessionSnapshot(uid: 501, audit: 100, onConsole: true, locked: false)), "episode-already-unlocked")
+        ep = EpisodePolicy(); _ = ep.lock(now: 0, session: s, armed: true); ep.unlocked()
+        check(ep.state == .cancelled && !ep.recognized(true, episode: 1, now: 1), "episode-manual-unlock-first")
+        ep = EpisodePolicy(); _ = ep.lock(now: 0, session: s, armed: true); _ = ep.lock(now: 5, session: s, armed: true)
+        check(!ep.recognized(true, episode: 1, now: 6) && ep.recognized(true, episode: 2, now: 6), "episode-stale-result")
+        ep = EpisodePolicy(); _ = ep.lock(now: 0, session: s, armed: true); _ = ep.recognized(true, episode: 1, now: 1)
+        _ = ep.preflight(episode: 1, now: 2, current: s); ep.submissionTimedOut(episode: 1); ep.cancel()
+        check(ep.state == .unlockNotObserved, "episode-unlock-not-observed")
+        ep = EpisodePolicy(); _ = ep.lock(now: 0, session: s, armed: true); ep.unavailable(episode: 1)
+        check(ep.state == .unavailable && !ep.active && !ep.recognized(true, episode: 1, now: 1), "episode-unavailable")
+
+        // Delivery stops at the first refused check: nothing after it, and never Return.
+        let keys = KeyDelivery.keys("ab")
+        check(keys.count == 4 && keys[0].command && keys[1].unit == 97 && keys[3].code == 36, "delivery-keys")
+        var pressed: [KeyDelivery.Key] = [], checks = 0
+        let stopped = KeyDelivery.deliver(keys, allowed: { checks += 1; return checks == 3 ? "not_locked" : nil }) { pressed.append($0); return true }
+        check(stopped == .refused("not_locked", at: 2) && pressed == Array(keys.prefix(2)) && !pressed.contains { $0.code == 36 }, "delivery-stops-mid-password")
+        pressed = []
+        var pauses = 0
+        check(KeyDelivery.deliver(keys, allowed: { "secure_input_off" }, pause: { pauses += 1 }) { pressed.append($0); return true }
+              == .refused("secure_input_off", at: 0) && pressed.isEmpty && pauses == KeyDelivery.secureInputWaits, "delivery-refused-before-first-key")
+        pressed = []; pauses = 0; checks = 0
+        check(KeyDelivery.deliver(keys, allowed: { checks += 1; return checks <= 3 ? "secure_input_off" : nil }, pause: { pauses += 1 }) {
+            pressed.append($0); return true } == .sent && pauses == 3 && pressed == keys, "delivery-waits-for-secure-input")
+        pressed = []; pauses = 0
+        check(KeyDelivery.deliver(keys, allowed: { "owner_typing" }, pause: { pauses += 1 }) { pressed.append($0); return true }
+              == .refused("owner_typing", at: 0) && pressed.isEmpty && pauses == KeyDelivery.secureInputWaits, "delivery-waits-while-owner-types")
+        pressed = []; pauses = 0
+        check(KeyDelivery.deliver(keys, allowed: { "not_locked" }, pause: { pauses += 1 }) { pressed.append($0); return true }
+              == .refused("not_locked", at: 0) && pauses == 0, "delivery-no-wait-when-unlocked")
+        pressed = []; pauses = 0; checks = 0
+        check(KeyDelivery.deliver(keys, allowed: { checks += 1; return checks == 2 ? "secure_input_off" : nil }, pause: { pauses += 1 }) {
+            pressed.append($0); return true } == .refused("secure_input_off", at: 1) && pauses == 0, "delivery-no-wait-mid-password")
+        pressed = []
+        check(KeyDelivery.deliver(keys, allowed: { nil }) { pressed.append($0); return true } == .sent && pressed == keys, "delivery-all-keys")
+        check(KeyDelivery.lockScreenCheck(SessionSnapshot.current() ?? s) != nil, "delivery-refused-while-unlocked")
+
+        check(!SecretStore.password.exists() && SecretStore.password.read().status == errSecNotAvailable, "vault-absent-outside-bundle")
+
+        // Failure limit
+        var g = UnlockGuard()
+        g.mismatch(); g.mismatch()
+        check(g.paused == nil && g.failures == 2, "guard-two-mismatches")
+        g.faceUnlocked(); g.mismatch(); g.mismatch()
+        check(g.paused == nil, "guard-face-unlock-resets")
+        g.mismatch()
+        check(g.paused == .failures, "guard-three-mismatches")
+        g.manualUnlock()
+        check(g.paused == nil && g.failures == 0, "guard-manual-unlock-clears")
+        g.restarted(); g.faceUnlocked()
+        check(g.paused == .restart, "guard-restart-needs-password")
+        g.submissionFailed()
+        let decoded = (try? JSONEncoder().encode(g)).flatMap { try? JSONDecoder().decode(UnlockGuard.self, from: $0) }
+        check(decoded == g && decoded?.paused == .submissionFailed, "guard-codable")
+
+        // Gallery bytes
+        let gallery = [vector(0, noise: 0.3), vector(5, noise: 0.1)]
+        let encoded = GalleryCodec.encode(gallery)
+        check(encoded.count == 8 + 2*512*4 && GalleryCodec.decode(encoded) == gallery, "gallery-roundtrip")
+        check(GalleryCodec.decode(encoded.dropLast()) == nil && GalleryCodec.decode(Data()) == nil, "gallery-truncated")
+        check(GalleryCodec.decode(GalleryCodec.encode([[Float](repeating: 0.1, count: 128)])) == nil, "gallery-wrong-dimension")
+        var nan = gallery; nan[1][3] = .nan
+        check(GalleryCodec.decode(GalleryCodec.encode(nan)) == nil, "gallery-nan")
+
+        // Overlay: a face on the camera's left half appears on the right of the mirrored preview.
+        let o = CameraPreviewView.overlayRect(CGRect(x: 0.1, y: 0.2, width: 0.2, height: 0.3), image: CGSize(width: 16, height: 9),
+                                               in: CGRect(x: 0, y: 0, width: 160, height: 190))
+        check(abs(o.minX - 112) < 1e-6 && abs(o.width - 32) < 1e-6 && abs(o.minY - (50 + 45)) < 1e-6 && abs(o.height - 27) < 1e-6, "overlay-mirror-fit")
+        check(bootTime() != nil && idleSeconds() != nil, "boot-and-idle-readable")
+
+        // Model: the 047 fixture must reproduce its PyTorch reference embedding.
+        if let modelPath, let fixtures {
+            do {
+                let model = try FaceModel(url: URL(fileURLWithPath: modelPath))
+                func floats(_ name: String) throws -> [Float] {
+                    let data = try Data(contentsOf: URL(fileURLWithPath: fixtures).appendingPathComponent(name))
+                    return data.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
+                }
+                let input = try floats("input-0.f32"), reference = FaceMath.normalized(try floats("reference-0.f32"))!
+                let output = try model.embed(input)
+                check(output.map { FaceMath.cosine($0, reference) > 0.999 } ?? false, "model-fixture-agreement")
+            } catch { check(false, "model-load \(error)") }
+        } else { check(false, "model-path-missing") }
+
+        print(failed == 0 ? "CAMFACE_SELFTEST_PASS assertions=\(passed)" : "CAMFACE_SELFTEST_FAIL failed=\(failed)")
+        return failed == 0
+    }
+}

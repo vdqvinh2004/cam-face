@@ -1,0 +1,1276 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "%@ (threshold %@)": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (ngưỡng %@)"
+          }
+        }
+      }
+    },
+    "%lld percent of the ring done": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã hoàn thành %lld phần trăm vòng tròn"
+          }
+        }
+      }
+    },
+    "%lld samples": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld mẫu"
+          }
+        }
+      }
+    },
+    "%lld samples in the Keychain": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld mẫu trong Keychain"
+          }
+        }
+      }
+    },
+    "%lld seconds": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld giây"
+          }
+        }
+      }
+    },
+    "About cam-face": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Giới thiệu cam-face"
+          }
+        }
+      }
+    },
+    "Accessibility (typing the password)": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trợ năng (gõ mật khẩu)"
+          }
+        }
+      }
+    },
+    "Activity": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhật ký"
+          }
+        }
+      }
+    },
+    "After the Mac locks, open the lid, tap Shift or move the mouse, then look at the camera. Your face must match in the centre of the frame, and you blink or turn your head a little. A still photo is blocked at a basic level; a video or a mask can get through.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sau khi Mac khóa, mở nắp, chạm phím Shift hoặc di chuột rồi nhìn vào camera. Cần khớp khuôn mặt ở giữa khung hình và chớp mắt hoặc xoay nhẹ đầu. Ảnh tĩnh bị chặn ở mức cơ bản; video hoặc mặt nạ có thể vượt qua."
+          }
+        }
+      }
+    },
+    "After you turn on cam-face in System Settings › Privacy & Security › Accessibility, you may need to quit and reopen the app.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sau khi bật cam-face trong Cài đặt hệ thống › Quyền riêng tư & Bảo mật › Trợ năng, có thể cần thoát và mở lại app."
+          }
+        }
+      }
+    },
+    "Allow Camera": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cho phép camera"
+          }
+        }
+      }
+    },
+    "Allow cam-face in System Settings › General › Login Items.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cần cho phép cam-face trong Cài đặt hệ thống › Cài đặt chung › Mục đăng nhập."
+          }
+        }
+      }
+    },
+    "Allowed": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã cho phép"
+          }
+        }
+      }
+    },
+    "At most once a day, cam-face asks GitHub for the newest release. Nothing is downloaded until you click Update.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tối đa mỗi ngày một lần, cam-face hỏi GitHub bản phát hành mới nhất. Không tải gì cho tới khi bạn bấm Cập nhật."
+          }
+        }
+      }
+    },
+    "Camera": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Camera"
+          }
+        }
+      }
+    },
+    "Camera preview": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xem trước camera"
+          }
+        }
+      }
+    },
+    "Check Again": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kiểm tra lại"
+          }
+        }
+      }
+    },
+    "Check and Save": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kiểm tra và lưu"
+          }
+        }
+      }
+    },
+    "Check for Updates…": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kiểm tra cập nhật…"
+          }
+        }
+      }
+    },
+    "Check for updates automatically": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tự động kiểm tra cập nhật"
+          }
+        }
+      }
+    },
+    "Checked and saved in the Keychain.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã kiểm tra và lưu vào Keychain."
+          }
+        }
+      }
+    },
+    "Choose File…": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chọn tệp…"
+          }
+        }
+      }
+    },
+    "Closing the window keeps cam-face running in the background, so face unlock keeps working. After you quit, only your password unlocks the Mac until you open cam-face again.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đóng cửa sổ thì cam-face vẫn chạy ngầm và mở khóa được. Sau khi thoát, chỉ mở khóa được bằng mật khẩu cho tới khi bạn mở lại cam-face."
+          }
+        }
+      }
+    },
+    "Done": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã xong"
+          }
+        }
+      }
+    },
+    "Download": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tải về"
+          }
+        }
+      }
+    },
+    "Downloading the face model": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang tải mô hình khuôn mặt"
+          }
+        }
+      }
+    },
+    "Downloading the face model (18 MB) from GitHub…": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang tải mô hình khuôn mặt (18 MB) từ GitHub…"
+          }
+        }
+      }
+    },
+    "Enroll Again": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đăng ký lại"
+          }
+        }
+      }
+    },
+    "Enroll Face": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đăng ký khuôn mặt"
+          }
+        }
+      }
+    },
+    "Enrollment didn’t finish. It needs at least 3 samples looking straight ahead.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đăng ký chưa xong. Cần ít nhất 3 mẫu nhìn thẳng."
+          }
+        }
+      }
+    },
+    "Enter password": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhập mật khẩu"
+          }
+        }
+      }
+    },
+    "Eyes, nose and mouth aren’t clear yet.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mắt, mũi và miệng chưa rõ."
+          }
+        }
+      }
+    },
+    "Face": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Khuôn mặt"
+          }
+        }
+      }
+    },
+    "Face enrolled (%lld samples, stored in the Keychain).": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã đăng ký khuôn mặt (%lld mẫu, lưu trong Keychain)."
+          }
+        }
+      }
+    },
+    "Face enrollment ring": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vòng tròn đăng ký khuôn mặt"
+          }
+        }
+      }
+    },
+    "Face model": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mô hình khuôn mặt"
+          }
+        }
+      }
+    },
+    "Face samples": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mẫu khuôn mặt"
+          }
+        }
+      }
+    },
+    "Face scan time": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thời gian quét khuôn mặt"
+          }
+        }
+      }
+    },
+    "Failed matches in a row": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lần không khớp liên tiếp"
+          }
+        }
+      }
+    },
+    "General": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chung"
+          }
+        }
+      }
+    },
+    "Installed": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã cài"
+          }
+        }
+      }
+    },
+    "Installing waits until the camera stops scanning or enrolling.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Việc cài đặt chờ tới khi camera ngừng quét hoặc đăng ký."
+          }
+        }
+      }
+    },
+    "It couldn’t be saved to the Keychain.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không lưu được vào Keychain."
+          }
+        }
+      }
+    },
+    "It needs more even light.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cần ánh sáng đều hơn."
+          }
+        }
+      }
+    },
+    "Language": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ngôn ngữ"
+          }
+        }
+      }
+    },
+    "Last attempt": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lượt gần nhất"
+          }
+        }
+      }
+    },
+    "Latest frame score": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Điểm khớp khung gần nhất"
+          }
+        }
+      }
+    },
+    "Lock Screen to Try": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Khóa màn hình để thử"
+          }
+        }
+      }
+    },
+    "Login password": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mật khẩu đăng nhập"
+          }
+        }
+      }
+    },
+    "Look straight at the camera…": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhìn thẳng vào camera…"
+          }
+        }
+      }
+    },
+    "Looking straight: %lld/%lld": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhìn thẳng: %lld/%lld"
+          }
+        }
+      }
+    },
+    "Mac login password": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mật khẩu đăng nhập Mac"
+          }
+        }
+      }
+    },
+    "Match (%lld/%lld frames).": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Khớp (%lld/%lld khung hình)."
+          }
+        }
+      }
+    },
+    "Match, and signs of a live person.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Khớp, và có dấu hiệu người thật."
+          }
+        }
+      }
+    },
+    "Matched. Blink or turn your head a little.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã khớp. Hãy chớp mắt hoặc xoay nhẹ đầu."
+          }
+        }
+      }
+    },
+    "Move your face to the centre of the frame.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đưa khuôn mặt vào giữa khung hình."
+          }
+        }
+      }
+    },
+    "No events yet": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa có sự kiện"
+          }
+        }
+      }
+    },
+    "No face enrolled yet.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa đăng ký khuôn mặt."
+          }
+        }
+      }
+    },
+    "No face seen": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không thấy mặt"
+          }
+        }
+      }
+    },
+    "No face seen. Look at the camera.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không thấy mặt. Hãy nhìn vào camera."
+          }
+        }
+      }
+    },
+    "No images, vectors or passwords are logged.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không ghi ảnh, vector hay mật khẩu."
+          }
+        }
+      }
+    },
+    "No match": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không khớp"
+          }
+        }
+      }
+    },
+    "No match yet.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa khớp."
+          }
+        }
+      }
+    },
+    "Not allowed": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa cho phép"
+          }
+        }
+      }
+    },
+    "Not done": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa xong"
+          }
+        }
+      }
+    },
+    "Not enrolled": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa đăng ký"
+          }
+        }
+      }
+    },
+    "Not installed": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa cài"
+          }
+        }
+      }
+    },
+    "Not saved": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa lưu"
+          }
+        }
+      }
+    },
+    "Off": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang tắt"
+          }
+        }
+      }
+    },
+    "On: face unlock is ready": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang bật: mở khóa bằng khuôn mặt"
+          }
+        }
+      }
+    },
+    "Open Camera Settings": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mở Cài đặt Camera"
+          }
+        }
+      }
+    },
+    "Open at Login": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mở cùng macOS"
+          }
+        }
+      }
+    },
+    "Overview": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tổng quan"
+          }
+        }
+      }
+    },
+    "Partly enrolled (%lld%% of the ring). Enroll again to complete the ring.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã đăng ký một phần (vòng tròn %lld%%). Nên đăng ký lại để đủ vòng."
+          }
+        }
+      }
+    },
+    "Password": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mật khẩu"
+          }
+        }
+      }
+    },
+    "Password needed": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cần mật khẩu"
+          }
+        }
+      }
+    },
+    "Password of %@": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mật khẩu của %@"
+          }
+        }
+      }
+    },
+    "Paused": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang tạm dừng"
+          }
+        }
+      }
+    },
+    "Paused after %lld failed matches. Unlock once with your password to turn it back on.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tạm dừng sau %lld lần không khớp. Mở khóa bằng mật khẩu một lần để bật lại."
+          }
+        }
+      }
+    },
+    "Paused because the Mac restarted. Unlock once with your password to turn it back on.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tạm dừng vì máy vừa khởi động lại. Mở khóa bằng mật khẩu một lần để bật lại."
+          }
+        }
+      }
+    },
+    "Paused because the typed password didn’t unlock the Mac. Unlock once with your password to turn it back on.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tạm dừng vì mật khẩu đã gõ không mở được máy. Mở khóa bằng mật khẩu một lần để bật lại."
+          }
+        }
+      }
+    },
+    "Put your face in the centre of the circle and look straight ahead.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đặt khuôn mặt vào giữa vòng tròn và nhìn thẳng."
+          }
+        }
+      }
+    },
+    "Quit cam-face": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thoát cam-face"
+          }
+        }
+      }
+    },
+    "Recognized": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã nhận diện"
+          }
+        }
+      }
+    },
+    "Remove Samples": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xóa mẫu"
+          }
+        }
+      }
+    },
+    "Remove Saved Password": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xóa mật khẩu đã lưu"
+          }
+        }
+      }
+    },
+    "Request Accessibility": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yêu cầu quyền Trợ năng"
+          }
+        }
+      }
+    },
+    "Save Password…": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lưu mật khẩu…"
+          }
+        }
+      }
+    },
+    "Saved": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã lưu"
+          }
+        }
+      }
+    },
+    "Saved in the Keychain": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã lưu trong Keychain"
+          }
+        }
+      }
+    },
+    "Scanning": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang quét"
+          }
+        }
+      }
+    },
+    "Section": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mục"
+          }
+        }
+      }
+    },
+    "Sections": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Các mục"
+          }
+        }
+      }
+    },
+    "Set Up Face…": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thiết lập khuôn mặt…"
+          }
+        }
+      }
+    },
+    "Setup": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cài đặt"
+          }
+        }
+      }
+    },
+    "Setup needed": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cần hoàn tất cài đặt"
+          }
+        }
+      }
+    },
+    "Show Log in Finder": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hiện nhật ký trong Finder"
+          }
+        }
+      }
+    },
+    "Stop": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dừng"
+          }
+        }
+      }
+    },
+    "System": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Theo hệ thống"
+          }
+        }
+      }
+    },
+    "Test Recognition": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thử nhận diện"
+          }
+        }
+      }
+    },
+    "Test: MATCH": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thử nhận diện: KHỚP"
+          }
+        }
+      }
+    },
+    "Test: no match (%@)": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thử nhận diện: không khớp (%@)"
+          }
+        }
+      }
+    },
+    "That file isn’t the expected face model, so nothing was installed.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tệp này không phải mô hình khuôn mặt mong đợi nên chưa cài gì."
+          }
+        }
+      }
+    },
+    "That isn’t the password of the account %@.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mật khẩu không đúng với tài khoản %@."
+          }
+        }
+      }
+    },
+    "The camera scans by itself when you open the lid or the Lock Screen lights up again. After you lock the Mac yourself, tap a key or move the mouse to start a scan.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Camera tự quét khi mở nắp hoặc màn hình khóa sáng lại. Khi bạn tự khóa máy, chạm phím hoặc di chuột để bắt đầu quét."
+          }
+        }
+      }
+    },
+    "The face is too small. Come closer to the camera.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Khuôn mặt quá nhỏ. Hãy lại gần camera hơn."
+          }
+        }
+      }
+    },
+    "The face model couldn’t be downloaded. Check the connection and try again, or choose the file yourself.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không tải được mô hình khuôn mặt. Kiểm tra kết nối rồi thử lại, hoặc tự chọn tệp."
+          }
+        }
+      }
+    },
+    "The face model is installed and checked.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã cài và kiểm tra mô hình khuôn mặt."
+          }
+        }
+      }
+    },
+    "The face model isn’t installed": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa cài mô hình khuôn mặt"
+          }
+        }
+      }
+    },
+    "The face samples were removed.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã xóa mẫu khuôn mặt."
+          }
+        }
+      }
+    },
+    "The log holds events, counts and scores only: no images, vectors or passwords.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhật ký chỉ ghi sự kiện, số đếm và điểm: không có ảnh, vector hay mật khẩu."
+          }
+        }
+      }
+    },
+    "The password is checked against your account before it is saved, stored in the login Keychain and typed at the Lock Screen only after your face matches.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mật khẩu được kiểm tra với tài khoản của bạn trước khi lưu, được giữ trong Keychain đăng nhập và chỉ được gõ ở màn hình khóa sau khi khuôn mặt khớp."
+          }
+        }
+      }
+    },
+    "The samples couldn’t be saved to the Keychain.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không lưu được mẫu vào Keychain."
+          }
+        }
+      }
+    },
+    "The saved password no longer worked, so it was removed. Enter it again.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mật khẩu đã lưu không còn đúng nên đã bị xóa. Hãy nhập lại."
+          }
+        }
+      }
+    },
+    "This face doesn’t look like the earlier samples. Only the person enrolling should be in the centre.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Khuôn mặt này không giống các mẫu trước. Chỉ người đang đăng ký được ở giữa khung hình."
+          }
+        }
+      }
+    },
+    "This frame can’t be used yet.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Khung hình này chưa dùng được."
+          }
+        }
+      }
+    },
+    "Try again": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thử lại"
+          }
+        }
+      }
+    },
+    "Turn your head slowly to complete the circle.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xoay đầu chậm để hoàn thành vòng tròn."
+          }
+        }
+      }
+    },
+    "Unlock": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mở khóa"
+          }
+        }
+      }
+    },
+    "Unlock with your face": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mở khóa bằng khuôn mặt"
+          }
+        }
+      }
+    },
+    "Unlocks your own Mac with your face, on this Mac only.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mở khóa Mac của chính bạn bằng khuôn mặt, chỉ trên máy này."
+          }
+        }
+      }
+    },
+    "Updates": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cập nhật"
+          }
+        }
+      }
+    },
+    "Your face is enrolled.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã đăng ký khuôn mặt."
+          }
+        }
+      }
+    },
+    "best score %@": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "điểm cao nhất %@"
+          }
+        }
+      }
+    },
+    "blink seen": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "có chớp mắt"
+          }
+        }
+      }
+    },
+    "cam-face needs the FaceLiVTv2-S model (18 MB, CC BY-SA 4.0). It is downloaded from the project’s GitHub release and checked against pinned hashes before use.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "cam-face cần mô hình FaceLiVTv2-S (18 MB, CC BY-SA 4.0). Mô hình được tải từ bản phát hành GitHub của dự án và được đối chiếu mã băm cố định trước khi dùng."
+          }
+        }
+      }
+    },
+    "head turn seen": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "có xoay đầu"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

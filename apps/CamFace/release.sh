@@ -1,0 +1,37 @@
+#!/bin/sh
+# Builds the release assets into apps/CamFace/dist/:
+#   CamFace-<version>-macos-arm64.zip (+ .sha256)  the app, without the model; CamKit's updater reads these
+#   facelivtv2-s-fp32.mlmodelc.zip (+ .sha256)     the model-1 asset: the model folder plus MODEL.md
+# Needs the project signing certificate: in-app updates accept only an app signed with that same leaf.
+set -eu
+here=$(CDPATH='' cd -- "$(dirname "$0")" && pwd)
+version=$(sed -n 's/^version=\([^ ]*\).*/\1/p' "$here/build.sh")
+cert=F13E5527F7F83774C9AB9F60534DBEF7F2A2892B
+dist="$here/dist"
+name="CamFace-$version-macos-arm64"
+model=facelivtv2-s-fp32.mlmodelc
+
+/usr/bin/security find-identity -v -p codesigning | grep -q "$cert" || { echo "signing certificate $cert not found" >&2; exit 1; }
+# A published version is never rebuilt: its zip and checksum would change under the same name.
+[ ! -e "$dist/$name.zip" ] || { echo "$dist/$name.zip exists; bump version= in build.sh" >&2; exit 1; }
+
+CAMFACE_SIGN_IDENTITY=$cert CAMFACE_BUNDLE_MODEL=0 sh "$here/build.sh"
+app="$here/build/CamFace.app"
+[ ! -e "$app/Contents/Resources/$model" ] || { echo "release app must not carry the model" >&2; exit 1; }
+
+mkdir -p "$dist"
+/usr/bin/ditto -c -k --keepParent "$app" "$dist/$name.zip"
+check="$here/build/unzipped"
+/usr/bin/ditto -x -k "$dist/$name.zip" "$check"
+/usr/bin/codesign --verify --strict "$check/CamFace.app"   # the signature must survive the archive
+
+stage="$here/build/model-asset"
+mkdir -p "$stage"
+/usr/bin/ditto "$here/model/$model" "$stage/$model"
+cp "$here/model/MODEL.md" "$stage/"
+rm -f "$dist/$model.zip"
+/usr/bin/ditto -c -k "$stage" "$dist/$model.zip"
+
+(cd "$dist" && /usr/bin/shasum -a 256 "$name.zip" > "$name.zip.sha256" \
+    && /usr/bin/shasum -a 256 "$model.zip" > "$model.zip.sha256" && cat ./*.sha256)
+printf 'RELEASE_OK %s\n' "$dist"
