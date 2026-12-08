@@ -213,10 +213,11 @@ enum KeyDelivery {
             }
         }
     }
-    /// Secure Input comes on only once the Lock Screen password field is up; testing saw
-    /// it still off right after a quick match, so the first key waits up to 40 × 50 ms for it, and
-    /// for a pause in the owner's own typing.
-    static let secureInputWaits = 40
+    /// Secure Input comes on only once the Lock Screen password field is up. A mouse move wakes the Lock Screen
+    /// without raising that field (owner trials 2026-12-07 and 2026-12-08: a match, then `secure_input_off`), so the
+    /// first key taps Shift once, the same as the owner would, then waits up to 60 × 50 ms for Secure Input and for
+    /// a pause in the owner's own typing.
+    static let secureInputWaits = 60
     static let firstKeyWaits: Set<String> = ["secure_input_off", "owner_typing"]
     /// The owner pressed a key this recently: they are typing the password themselves.
     static let typingPause = 0.5
@@ -232,10 +233,12 @@ enum KeyDelivery {
 
     /// Re-checks `allowed` before every key, so a manual unlock (Touch ID, typed password) or a focus
     /// change mid-way stops delivery before the rest of the password and Return go elsewhere.
+    /// `nudge` (a lone Shift tap) runs at most once, only before the first key and only while Secure Input is off.
     static func deliver(_ keys: [Key], allowed: () -> String?, pause: () -> Void = { usleep(50_000) },
-                        press: (Key) -> Bool) -> Outcome {
+                        nudge: () -> Void = {}, press: (Key) -> Bool) -> Outcome {
         for (index, key) in keys.enumerated() {
             var reason = allowed(), waits = index == 0 ? secureInputWaits : 0
+            if index == 0, reason == "secure_input_off" { nudge() }
             while let wait = reason, firstKeyWaits.contains(wait), waits > 0 { pause(); waits -= 1; reason = allowed() }
             if let reason { return .refused(reason, at: index) }
             guard press(key) else { return .refused("event_failed", at: index) }
@@ -245,17 +248,29 @@ enum KeyDelivery {
 
     // shortcut: global HID key events still reach whatever has focus between a check and its key (one
     // key, about 30 ms). Swift String/Data copies are not zeroized.
-    static func type(_ secret: Data, allowed: () -> String?) -> Outcome {
-        guard trusted else { return .refused("not_trusted", at: 0) }
-        guard let text = String(data: secret, encoding: .utf8) else { return .refused("not_utf8", at: 0) }
+    /// Also returns whether Shift was tapped to raise the password field, for the log.
+    static func type(_ secret: Data, allowed: () -> String?) -> (outcome: Outcome, nudged: Bool) {
+        guard trusted else { return (.refused("not_trusted", at: 0), false) }
+        guard let text = String(data: secret, encoding: .utf8) else { return (.refused("not_utf8", at: 0), false) }
         let source = CGEventSource(stateID: .hidSystemState)
+        var nudged = false
+        // Shift types nothing wherever focus is; posted as flag changes, it does not count as the owner typing.
+        let tapShift = {
+            nudged = true
+            guard let down = CGEvent(keyboardEventSource: source, virtualKey: 56, keyDown: true),
+                  let up = CGEvent(keyboardEventSource: source, virtualKey: 56, keyDown: false) else { return }
+            down.type = .flagsChanged; down.flags = .maskShift
+            up.type = .flagsChanged; up.flags = []
+            down.post(tap: .cghidEventTap); usleep(15_000)
+            up.post(tap: .cghidEventTap)
+        }
         // Only before the first key: the keys posted here reset the same timer.
         var started = false
         let check = {
             allowed() ?? (!started && CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .keyDown) < typingPause
                 ? "owner_typing" : nil)
         }
-        return deliver(keys(text), allowed: check) { key in
+        let outcome = deliver(keys(text), allowed: check, nudge: tapShift) { key in
             started = true
             guard let down = CGEvent(keyboardEventSource: source, virtualKey: key.code, keyDown: true),
                   let up = CGEvent(keyboardEventSource: source, virtualKey: key.code, keyDown: false) else { return false }
@@ -269,6 +284,7 @@ enum KeyDelivery {
             up.post(tap: .cghidEventTap); usleep(15_000)
             return true
         }
+        return (outcome, nudged)
     }
 
     /// Delivery is allowed only while the same owner session is still locked and Secure Input is on

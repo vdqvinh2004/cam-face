@@ -6,6 +6,10 @@
 !/SECURITY.md
 !/LICENSE
 
+!/docs/
+/docs/*
+!/docs/assets/
+
 !/apps/
 /apps/*
 !/apps/CamFace/

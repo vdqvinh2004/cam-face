@@ -4,8 +4,8 @@
 # survive rebuilds (an ad-hoc signature changes with every build).
 set -eu
 umask 077
-version=1.1.0   # CFBundleShortVersionString; release tags are v<version>
-build_number=2
+version=1.2.0   # CFBundleShortVersionString; release tags are v<version>
+build_number=3
 here=$(CDPATH='' cd -- "$(dirname "$0")" && pwd)
 build="$here/build"
 rm -rf "$build"; mkdir -p "$build"
@@ -17,8 +17,12 @@ fixtures="$here/model/fixtures"
 sh "$here/model/fetch.sh"
 
 # SwiftPM (Package.swift): the app target plus CamKit, the shared Cam Group package.
-xcrun swift build -c release --package-path "$here" >/dev/null
-products=$(xcrun swift build -c release --package-path "$here" --show-bin-path)
+# SwiftPM stamps the binary with the deployment target as its SDK version (15.0). macOS then draws SwiftUI in the
+# old style for compatibility (outlined Form sections, other contrast), unlike CamLid built by Xcode. Stamp the real
+# SDK, as Xcode does.
+sdk_flags="-Xlinker -platform_version -Xlinker macos -Xlinker 15.0 -Xlinker $(xcrun --show-sdk-version)"
+xcrun swift build -c release --package-path "$here" $sdk_flags >/dev/null
+products=$(xcrun swift build -c release --package-path "$here" $sdk_flags --show-bin-path)
 cp "$products/CamFace" "$build/CamFace"
 "$products/CamFace" --self-test "$model_src" "$fixtures"
 
@@ -82,6 +86,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
     <key>NSHumanReadableCopyright</key><string>© 2026 Cam Group. Face model FaceLiVTv2-S: CC BY-SA 4.0.</string>
     <key>LSMinimumSystemVersion</key><string>15.0</string>
     <key>LSMultipleInstancesProhibited</key><true/>
+    <key>LSUIElement</key><true/>
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundleIconName</key><string>AppIcon</string>
     <key>NSHighResolutionCapable</key><true/>
@@ -98,6 +103,10 @@ PLIST
 /usr/bin/xattr -cr "$app"
 /usr/bin/codesign --force --sign "$identity" --options runtime --timestamp=none --entitlements "$build/app.entitlements" "$app"
 /usr/bin/codesign --verify --strict "$app"
+# The Cam Group rules the compiler cannot see (menu bar app, x.y.z version, CamKit resources, current SDK stamp).
+camkit="$here/Packages/cam-kit"   # present while `swift package edit cam-kit` points at a local checkout
+[ -d "$camkit" ] || camkit="$here/.build/checkouts/cam-kit"
+sh "$camkit/scripts/check-app.sh" "$app" >/dev/null
 (cd "$build" && /usr/bin/shasum -a 256 CamFace.app/Contents/MacOS/CamFace CamFace.app/Contents/Helpers/CamFaceVault > SHA256SUMS)
 
 if [ "${1:-}" = "--install" ]; then
