@@ -11,12 +11,32 @@
         }
       }
     },
+    "%lld face samples": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld mẫu khuôn mặt"
+          }
+        }
+      }
+    },
     "%lld percent of the ring done": {
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
             "value": "Đã hoàn thành %lld phần trăm vòng tròn"
+          }
+        }
+      }
+    },
+    "%lld s": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld giây"
           }
         }
       }
@@ -81,6 +101,16 @@
         }
       }
     },
+    "Activity…": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hoạt động…"
+          }
+        }
+      }
+    },
     "After the Mac locks, open the lid, tap Shift or move the mouse, then look at the camera. Your face must match in the centre of the frame, and you blink or turn your head a little. A still photo is blocked at a basic level; a video or a mask can get through.": {
       "localizations": {
         "vi": {
@@ -121,22 +151,22 @@
         }
       }
     },
+    "Allow the camera and Accessibility, enroll your face and save your password.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cho phép camera và Trợ năng, đăng ký khuôn mặt và lưu mật khẩu."
+          }
+        }
+      }
+    },
     "Allowed": {
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
             "value": "Đã cho phép"
-          }
-        }
-      }
-    },
-    "At most once a day, cam-face asks GitHub for the newest release. Nothing is downloaded until you click Update.": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tối đa mỗi ngày một lần, cam-face hỏi GitHub bản phát hành mới nhất. Không tải gì cho tới khi bạn bấm Cập nhật."
           }
         }
       }
@@ -157,6 +187,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Xem trước camera"
+          }
+        }
+      }
+    },
+    "Cancelled": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã hủy"
           }
         }
       }
@@ -191,16 +231,6 @@
         }
       }
     },
-    "Check for updates automatically": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tự động kiểm tra cập nhật"
-          }
-        }
-      }
-    },
     "Checked and saved in the Keychain.": {
       "localizations": {
         "vi": {
@@ -221,12 +251,42 @@
         }
       }
     },
-    "Closing the window keeps cam-face running in the background, so face unlock keeps working. After you quit, only your password unlocks the Mac until you open cam-face again.": {
+    "Close Window": {
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Đóng cửa sổ thì cam-face vẫn chạy ngầm và mở khóa được. Sau khi thoát, chỉ mở khóa được bằng mật khẩu cho tới khi bạn mở lại cam-face."
+            "value": "Đóng cửa sổ"
+          }
+        }
+      }
+    },
+    "Continue Setup…": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tiếp tục thiết lập…"
+          }
+        }
+      }
+    },
+    "Copy": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sao chép"
+          }
+        }
+      }
+    },
+    "Cut": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cắt"
           }
         }
       }
@@ -267,6 +327,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Đang tải mô hình khuôn mặt (18 MB) từ GitHub…"
+          }
+        }
+      }
+    },
+    "Edit": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sửa"
           }
         }
       }
@@ -331,6 +401,16 @@
         }
       }
     },
+    "Face Unlock": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mở khóa bằng khuôn mặt"
+          }
+        }
+      }
+    },
     "Face enrolled (%lld samples, stored in the Keychain).": {
       "localizations": {
         "vi": {
@@ -381,12 +461,42 @@
         }
       }
     },
+    "Face scan time: %lld seconds": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thời gian quét khuôn mặt: %lld giây"
+          }
+        }
+      }
+    },
     "Failed matches in a row": {
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
             "value": "Lần không khớp liên tiếp"
+          }
+        }
+      }
+    },
+    "Failed matches in a row: %lld of %lld": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Số lần không khớp liên tiếp: %lld trên %lld"
+          }
+        }
+      }
+    },
+    "Finish setting up face unlock": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hoàn tất thiết lập mở khóa bằng khuôn mặt"
           }
         }
       }
@@ -441,16 +551,6 @@
         }
       }
     },
-    "Language": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ngôn ngữ"
-          }
-        }
-      }
-    },
     "Last attempt": {
       "localizations": {
         "vi": {
@@ -461,12 +561,32 @@
         }
       }
     },
+    "Last attempt: %@": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lần thử gần nhất: %@"
+          }
+        }
+      }
+    },
     "Latest frame score": {
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
             "value": "Điểm khớp khung gần nhất"
+          }
+        }
+      }
+    },
+    "Launch at login": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mở khi đăng nhập"
           }
         }
       }
@@ -631,6 +751,16 @@
         }
       }
     },
+    "None yet": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa có"
+          }
+        }
+      }
+    },
     "Not allowed": {
       "localizations": {
         "vi": {
@@ -681,6 +811,16 @@
         }
       }
     },
+    "Not started": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa bắt đầu"
+          }
+        }
+      }
+    },
     "Off": {
       "localizations": {
         "vi": {
@@ -691,12 +831,12 @@
         }
       }
     },
-    "On: face unlock is ready": {
+    "On": {
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Đang bật: mở khóa bằng khuôn mặt"
+            "value": "Bật"
           }
         }
       }
@@ -711,22 +851,12 @@
         }
       }
     },
-    "Open at Login": {
+    "Open cam-face at login so face unlock is ready after a restart": {
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mở cùng macOS"
-          }
-        }
-      }
-    },
-    "Overview": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tổng quan"
+            "value": "Mở cam-face khi đăng nhập để mở khóa bằng khuôn mặt sẵn sàng sau khi khởi động lại"
           }
         }
       }
@@ -767,6 +897,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mật khẩu của %@"
+          }
+        }
+      }
+    },
+    "Password typed, Mac still locked": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã gõ mật khẩu, Mac vẫn khóa"
+          }
+        }
+      }
+    },
+    "Paste": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dán"
           }
         }
       }
@@ -831,12 +981,42 @@
         }
       }
     },
+    "Ready": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sẵn sàng"
+          }
+        }
+      }
+    },
     "Recognized": {
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
             "value": "Đã nhận diện"
+          }
+        }
+      }
+    },
+    "Recognized, typing the password": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã nhận ra, đang gõ mật khẩu"
+          }
+        }
+      }
+    },
+    "Redo": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Làm lại"
           }
         }
       }
@@ -911,22 +1091,12 @@
         }
       }
     },
-    "Section": {
+    "Select All": {
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mục"
-          }
-        }
-      }
-    },
-    "Sections": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Các mục"
+            "value": "Chọn tất cả"
           }
         }
       }
@@ -937,6 +1107,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Thiết lập khuôn mặt…"
+          }
+        }
+      }
+    },
+    "Settings…": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cài đặt…"
           }
         }
       }
@@ -977,16 +1157,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dừng"
-          }
-        }
-      }
-    },
-    "System": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Theo hệ thống"
           }
         }
       }
@@ -1161,12 +1331,32 @@
         }
       }
     },
+    "Timed out": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hết thời gian"
+          }
+        }
+      }
+    },
     "Try again": {
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
             "value": "Thử lại"
+          }
+        }
+      }
+    },
+    "Turn On Launch at Login": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bật Mở khi đăng nhập"
           }
         }
       }
@@ -1181,6 +1371,16 @@
         }
       }
     },
+    "Undo": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hoàn tác"
+          }
+        }
+      }
+    },
     "Unlock": {
       "localizations": {
         "vi": {
@@ -1191,12 +1391,32 @@
         }
       }
     },
+    "Unlock with Your Face": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mở khóa bằng khuôn mặt"
+          }
+        }
+      }
+    },
     "Unlock with your face": {
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
             "value": "Mở khóa bằng khuôn mặt"
+          }
+        }
+      }
+    },
+    "Unlocked": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã mở khóa"
           }
         }
       }
@@ -1217,6 +1437,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cập nhật"
+          }
+        }
+      }
+    },
+    "Window": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cửa sổ"
           }
         }
       }
@@ -1251,12 +1481,52 @@
         }
       }
     },
+    "cam-face %@ is available": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã có cam-face %@"
+          }
+        }
+      }
+    },
     "cam-face needs the FaceLiVTv2-S model (18 MB, CC BY-SA 4.0). It is downloaded from the project’s GitHub release and checked against pinned hashes before use.": {
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
             "value": "cam-face cần mô hình FaceLiVTv2-S (18 MB, CC BY-SA 4.0). Mô hình được tải từ bản phát hành GitHub của dự án và được đối chiếu mã băm cố định trước khi dùng."
+          }
+        }
+      }
+    },
+    "cam-face runs in the background. Closing this window keeps face unlock working. After you quit, only your password unlocks the Mac until you open cam-face again.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "cam-face chạy nền. Đóng cửa sổ này thì mở khóa bằng khuôn mặt vẫn hoạt động. Sau khi thoát, chỉ mật khẩu mới mở khóa được máy Mac cho đến khi bạn mở lại cam-face."
+          }
+        }
+      }
+    },
+    "cam-face unlocks only while it runs. Opening it at login keeps face unlock ready after a restart.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "cam-face chỉ mở khóa được khi đang chạy. Mở cùng macOS giúp sẵn sàng mở khóa sau khi khởi động lại."
+          }
+        }
+      }
+    },
+    "cam-face: %@": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "cam-face: %@"
           }
         }
       }

@@ -121,67 +121,11 @@ struct StatusRow: View {
     }
 }
 
-// MARK: - Main window
+// MARK: - State in words
 
-enum MainPane: String, CaseIterable {
-    case overview, face, password, activity
-    var title: String {
-        switch self {
-        case .overview: tr("Overview")
-        case .face: tr("Face")
-        case .password: tr("Password")
-        case .activity: tr("Activity")
-        }
-    }
-    var symbol: String {
-        switch self {
-        case .overview: "faceid"
-        case .face: "person.crop.circle"
-        case .password: "key"
-        case .activity: "list.bullet.rectangle"
-        }
-    }
-}
-
-struct MainView: View {
-    @Bindable var model: AppModel
-    @AppStorage("mainPane") private var pane = MainPane.overview
-    @Environment(\.dismissWindow) private var dismissWindow
-
-    var body: some View {
-        VStack(spacing: 0) {
-            Picker(tr("Section"), selection: $pane) {
-                ForEach(MainPane.allCases, id: \.self) { Label($0.title, systemImage: $0.symbol).tag($0) }
-            }
-            .pickerStyle(.segmented).labelsHidden().accessibilityLabel(tr("Sections"))
-            .padding(12)
-            Divider()
-            switch pane {
-            case .overview: OverviewPane(model: model, pane: $pane)
-            case .face: FacePane(model: model)
-            case .password: PasswordPane(model: model)
-            case .activity: ActivityPane(model: model)
-            }
-        }
-        .frame(minWidth: 560, minHeight: 600)
-        .onAppear {
-            model.refresh()
-            // Quiet login launch. The window is created and then closed, not suppressed: a Window
-            // that was never created does not reopen from the Dock, and a closed one does.
-            if model.setupComplete, AppDelegate.launchedAtLogin, !model.windowHiddenAtLogin {
-                model.windowHiddenAtLogin = true
-                dismissWindow(id: "main")
-            }
-        }
-    }
-}
-
-struct OverviewPane: View {
-    @Bindable var model: AppModel
-    @Binding var pane: MainPane
-
-    private var pauseText: String? {
-        switch model.limits.paused {
+extension AppModel {
+    var pauseText: String? {
+        switch limits.paused {
         case .failures: trf("Paused after %lld failed matches. Unlock once with your password to turn it back on.", UnlockGuard.maximumFailures)
         case .restart: tr("Paused because the Mac restarted. Unlock once with your password to turn it back on.")
         case .submissionFailed: tr("Paused because the typed password didn’t unlock the Mac. Unlock once with your password to turn it back on.")
@@ -189,18 +133,87 @@ struct OverviewPane: View {
         }
     }
 
-    private var state: (title: String, symbol: String, tone: CamTone) {
-        if model.ready { return pauseText == nil ? (tr("On: face unlock is ready"), "faceid", .success) : (tr("Paused"), "pause.circle", .warning) }
-        return model.setupComplete ? (tr("Off"), "lock", .neutral) : (tr("Setup needed"), "lock", .warning)
+    /// One line of state for the menu bar, the dashboard and Settings › Unlock: words, a symbol and a tone.
+    var status: (title: String, symbol: String, tone: CamTone) {
+        if ready { return pauseText == nil ? (tr("Ready"), "faceid", .success) : (tr("Paused"), "pause.circle", .warning) }
+        return setupComplete ? (tr("Off"), "lock", .neutral) : (tr("Setup needed"), "exclamationmark.triangle", .warning)
     }
 
+    /// The latest lock episode in words (`EpisodePolicy.State`); the log keeps the raw state.
+    var attemptText: String {
+        switch EpisodePolicy.State(rawValue: episodeText) {
+        case .idle, nil: tr("None yet")
+        case .recognizing: tr("Scanning")
+        case .ready, .submitting: tr("Recognized, typing the password")
+        case .unlockObserved: tr("Unlocked")
+        case .unlockNotObserved: tr("Password typed, Mac still locked")
+        case .mismatch: tr("No match")
+        case .unavailable: tr("No face seen")
+        case .expired: tr("Timed out")
+        case .cancelled: tr("Cancelled")
+        case .refused: tr("Not started")
+        }
+    }
+}
+
+// MARK: - Dashboard (menu bar)
+
+/// The menu bar dashboard in CamKit's layout (CamLid is the reference).
+struct DashboardView: View {
+    @Bindable var model: AppModel
+    @ObservedObject var updates: UpdateController
+    let open: (SettingsPane) -> Void
+
     var body: some View {
-        Form {
+        CamDashboard {
+            CamDashboardHeader(model.status.title, systemImage: model.status.symbol) { open(.activity) }
+            if updates.snapshot.phase == .available, let version = updates.snapshot.version {
+                Button { open(.updates) } label: {
+                    Label(trf("cam-face %@ is available", version), systemImage: "arrow.down.circle.fill").font(.caption)
+                }
+                .buttonStyle(.link)
+            }
+            CamDashboardDetail(trf("Last attempt: %@", model.attemptText))
+            if let pause = model.pauseText {
+                CamNoticeCard(tone: .warning, systemImage: "pause.circle", title: pause)
+            } else if !model.setupComplete {
+                CamNoticeCard(tone: .warning, systemImage: "checklist", title: tr("Finish setting up face unlock"),
+                              message: tr("Allow the camera and Accessibility, enroll your face and save your password."),
+                              actionTitle: tr("Continue Setup…"), onAction: { open(.unlock) })
+            }
+            HStack(spacing: 5) {
+                CamActionPill(tr("Face Unlock"), systemImage: "faceid", selected: model.enabled) { model.enabled.toggle() }
+                    .disabled(!model.setupComplete)
+                    .accessibilityValue(model.enabled ? tr("On") : tr("Off"))
+                    .help(tr("Unlock with your face"))
+                CamActionPill(tr("Lock Screen to Try"), systemImage: "lock") { model.lockNow() }
+                    .disabled(!model.ready || model.limits.paused != nil)
+            }
+            HStack(spacing: 6) {
+                CamMetricChip(value: "\(model.limits.failures)/\(UnlockGuard.maximumFailures)", systemImage: "xmark.circle",
+                              detail: trf("Failed matches in a row: %lld of %lld", model.limits.failures, UnlockGuard.maximumFailures),
+                              attention: model.limits.failures > 0)
+                CamMetricChip(value: trf("%lld s", model.scanSeconds), systemImage: "timer",
+                              detail: trf("Face scan time: %lld seconds", model.scanSeconds), widest: [trf("%lld s", 30)])
+                CamMetricChip(value: model.enrolled ? "\(model.sampleCount)" : "–", systemImage: "faceid",
+                              detail: model.enrolled ? trf("%lld face samples", model.sampleCount) : tr("Not enrolled"))
+            }
+        }
+    }
+}
+
+// MARK: - Settings panes
+
+struct UnlockPane: View {
+    @Bindable var model: AppModel
+
+    var body: some View {
+        CamSettingsPane {
             Section {
-                CamStatusLabel(state.title, systemImage: state.symbol, tone: state.tone, font: .title3.weight(.semibold))
+                CamStatusLabel(model.status.title, systemImage: model.status.symbol, tone: model.status.tone, font: .title3.weight(.semibold))
                 Text(tr("After the Mac locks, open the lid, tap Shift or move the mouse, then look at the camera. Your face must match in the centre of the frame, and you blink or turn your head a little. A still photo is blocked at a basic level; a video or a mask can get through."))
                     .foregroundStyle(.secondary)
-                if let pauseText { CamNoticeCard(tone: .warning, systemImage: "pause.circle", title: pauseText) }
+                if let pauseText = model.pauseText { CamNoticeCard(tone: .warning, systemImage: "pause.circle", title: pauseText) }
             }
 
             Section(tr("Setup")) {
@@ -224,22 +237,35 @@ struct OverviewPane: View {
                 StatusRow(title: tr("Face"), ok: model.enrolled,
                           detail: model.enrolled ? trf("%lld samples", model.sampleCount) : tr("Not enrolled"))
                 StatusRow(title: tr("Login password"), ok: model.passwordSaved, detail: model.passwordSaved ? tr("Saved") : tr("Not saved"))
+                StatusRow(title: tr("Launch at login"), ok: model.loginItem == .enabled,
+                          detail: model.loginItem == .enabled ? tr("On") : tr("Off"))
                 if !model.modelReady || !model.enrolled {
-                    Button(tr("Set Up Face…")) { pane = .face }
+                    Button(tr("Set Up Face…")) { model.showSettings(.face) }
                 } else if !model.passwordSaved {
-                    Button(tr("Save Password…")) { pane = .password }
+                    Button(tr("Save Password…")) { model.showSettings(.password) }
+                } else if model.loginItem != .enabled {
+                    Button(tr("Turn On Launch at Login")) { model.setLoginItem(true) }
+                    Text(tr("cam-face unlocks only while it runs. Opening it at login keeps face unlock ready after a restart."))
+                        .font(.callout).foregroundStyle(.secondary)
                 }
             }
 
-            Section(tr("Unlock")) {
+            Section {
                 Toggle(tr("Unlock with your face"), isOn: $model.enabled).disabled(!model.setupComplete)
+                    .accessibilityLabel(tr("Unlock with your face"))
+                Picker(tr("Face scan time"), selection: $model.scanSeconds) {
+                    ForEach(AppModel.scanChoices, id: \.self) { Text(trf("%lld seconds", $0)).tag($0) }
+                }
                 LabeledContent(tr("Failed matches in a row"), value: "\(model.limits.failures)/\(UnlockGuard.maximumFailures)")
-                LabeledContent(tr("Last attempt"), value: model.episodeText)
+                LabeledContent(tr("Last attempt"), value: model.attemptText)
                 Button(tr("Lock Screen to Try")) { model.lockNow() }
                     .disabled(!model.ready || model.limits.paused != nil)
+            } header: {
+                Text(tr("Unlock"))
+            } footer: {
+                Text(tr("The camera scans by itself when you open the lid or the Lock Screen lights up again. After you lock the Mac yourself, tap a key or move the mouse to start a scan."))
             }
         }
-        .formStyle(.grouped)
     }
 
     private func openPrivacy(_ anchor: String) {
@@ -252,7 +278,7 @@ struct FacePane: View {
     @State private var choosingModel = false
 
     var body: some View {
-        Form {
+        CamSettingsPane {
             if !model.modelReady {
                 Section(tr("Face model")) {
                     CamNoticeCard(tone: .warning, systemImage: "arrow.down.circle",
@@ -300,7 +326,6 @@ struct FacePane: View {
                 }
             }
         }
-        .formStyle(.grouped)
         .fileImporter(isPresented: $choosingModel, allowedContentTypes: [.zip, .folder]) { result in
             if case .success(let url) = result {
                 let access = url.startAccessingSecurityScopedResource()
@@ -316,7 +341,7 @@ struct PasswordPane: View {
     @State private var password = ""
 
     var body: some View {
-        Form {
+        CamSettingsPane {
             Section {
                 StatusRow(title: trf("Password of %@", NSUserName()), ok: model.passwordSaved,
                           detail: model.passwordSaved ? tr("Saved in the Keychain") : tr("Not saved"))
@@ -333,7 +358,6 @@ struct PasswordPane: View {
                 Text(tr("The password is checked against your account before it is saved, stored in the login Keychain and typed at the Lock Screen only after your face matches."))
             }
         }
-        .formStyle(.grouped)
     }
 
     private func save() {
@@ -370,26 +394,49 @@ struct ActivityPane: View {
 
 // MARK: - Settings
 
+/// Settings panes, General first and Updates last (Cam Design System).
 enum SettingsPane: String, CaseIterable {
-    case general, unlock, updates
+    case general, unlock, face, password, activity, updates
+    var title: String {
+        switch self {
+        case .general: tr("General")
+        case .unlock: tr("Unlock")
+        case .face: tr("Face")
+        case .password: tr("Password")
+        case .activity: tr("Activity")
+        case .updates: tr("Updates")
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .general: "gearshape"
+        case .unlock: "faceid"
+        case .face: "person.crop.circle"
+        case .password: "key"
+        case .activity: "list.bullet.rectangle"
+        case .updates: "arrow.down.circle"
+        }
+    }
 }
 
-struct SettingsView: View {
+/// One Settings pane, rebuilt when the language changes so every string follows it.
+struct SettingsPaneView: View {
     @Bindable var model: AppModel
-    @ObservedObject var updates: UpdateController
-    @AppStorage("settingsPane") private var pane = SettingsPane.general
+    let pane: SettingsPane
 
     var body: some View {
-        TabView(selection: $pane) {
-            GeneralSettings(model: model)
-                .tabItem { Label(tr("General"), systemImage: "gearshape") }.tag(SettingsPane.general)
-            UnlockSettings(model: model)
-                .tabItem { Label(tr("Unlock"), systemImage: "faceid") }.tag(SettingsPane.unlock)
-            UpdateSettings(model: model, updates: updates)
-                .tabItem { Label(tr("Updates"), systemImage: "arrow.down.circle") }.tag(SettingsPane.updates)
+        Group {
+            switch pane {
+            case .general: GeneralSettings(model: model)
+            case .unlock: UnlockPane(model: model)
+            case .face: FacePane(model: model)
+            case .password: PasswordPane(model: model)
+            case .activity: ActivityPane(model: model)
+            case .updates: UpdateSettings(model: model, updates: model.updates)
+            }
         }
-        .frame(width: 520)
-        .fixedSize(horizontal: false, vertical: true)
+        .id(model.language)
+        .frame(minWidth: CamSettings.minimumSize.width, maxWidth: .infinity, minHeight: CamSettings.minimumSize.height, maxHeight: .infinity)
     }
 }
 
@@ -397,40 +444,19 @@ struct GeneralSettings: View {
     @Bindable var model: AppModel
 
     var body: some View {
-        Form {
-            Picker(tr("Language"), selection: $model.language) {
-                Text(tr("System")).tag(CamLanguageChoice.system)
-                Text("English").tag(CamLanguageChoice.english)
-                Text("Tiếng Việt").tag(CamLanguageChoice.vietnamese)
+        CamSettingsPane {
+            CamAppSection(language: $model.language,
+                          launchAtLogin: Binding(get: { model.loginItem == .enabled }, set: { model.setLoginItem($0) }),
+                          launchHelp: tr("Open cam-face at login so face unlock is ready after a restart"),
+                          showInMenuBar: ("cam-face", $model.showInMenuBar)) {
+                if model.loginItem == .requiresApproval {
+                    Text(tr("Allow cam-face in System Settings › General › Login Items.")).font(.caption).foregroundStyle(.secondary)
+                }
             }
-            Toggle(tr("Open at Login"), isOn: Binding(get: { model.loginItem == .enabled }, set: { model.setLoginItem($0) }))
-            if model.loginItem == .requiresApproval {
-                Text(tr("Allow cam-face in System Settings › General › Login Items."))
-                    .font(.callout).foregroundStyle(.secondary)
-            }
-            Section {
-                Button(tr("Quit cam-face")) { NSApp.terminate(nil) }
-                Text(tr("Closing the window keeps cam-face running in the background, so face unlock keeps working. After you quit, only your password unlocks the Mac until you open cam-face again."))
-                    .font(.callout).foregroundStyle(.secondary)
-            }
+            CamQuitSection(appName: "cam-face",
+                           note: tr("cam-face runs in the background. Closing this window keeps face unlock working. After you quit, only your password unlocks the Mac until you open cam-face again."),
+                           quit: { NSApp.terminate(nil) })
         }
-        .formStyle(.grouped)
-    }
-}
-
-struct UnlockSettings: View {
-    @Bindable var model: AppModel
-
-    var body: some View {
-        Form {
-            Toggle(tr("Unlock with your face"), isOn: $model.enabled).disabled(!model.setupComplete)
-            Picker(tr("Face scan time"), selection: $model.scanSeconds) {
-                ForEach(AppModel.scanChoices, id: \.self) { Text(trf("%lld seconds", $0)).tag($0) }
-            }
-            Text(tr("The camera scans by itself when you open the lid or the Lock Screen lights up again. After you lock the Mac yourself, tap a key or move the mouse to start a scan."))
-                .font(.callout).foregroundStyle(.secondary)
-        }
-        .formStyle(.grouped)
     }
 }
 
@@ -439,75 +465,13 @@ struct UpdateSettings: View {
     @ObservedObject var updates: UpdateController
 
     var body: some View {
-        Form {
-            Section {
+        CamSettingsPane {
+            CamUpdatesSettings(automaticChecks: Binding(get: { updates.automaticChecks }, set: { updates.setAutomaticChecks($0) })) {
                 CamUpdatesView(identity: .camFace, snapshot: updates.snapshot, canCheck: updates.canCheck,
                                canInstall: updates.canInstall,
                                describe: { reason, _ in reason == "cameraBusy" ? tr("Installing waits until the camera stops scanning or enrolling.") : nil },
                                onCheck: updates.check, onInstall: { updates.installAvailable(consented: $0) })
             }
-            Toggle(tr("Check for updates automatically"), isOn: Binding(get: { updates.automaticChecks },
-                                                                         set: { updates.setAutomaticChecks($0) }))
-            Text(tr("At most once a day, cam-face asks GitHub for the newest release. Nothing is downloaded until you click Update."))
-                .font(.callout).foregroundStyle(.secondary)
         }
-        .formStyle(.grouped)
-    }
-}
-
-// MARK: - App
-
-final class AppDelegate: NSObject, NSApplicationDelegate {
-    // Closing the window only hides cam-face: face unlock keeps running until the owner quits.
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
-
-    /// True when cam-face started within 2 min of the owner's console login (utmpx), i.e. as a login
-    /// item. The window appears before the launch Apple event (and its login-item flag) can be read,
-    /// so the login time decides. Unknown login time counts as an owner launch: show the window.
-    static let launchedAtLogin: Bool = {
-        var login: Int?
-        setutxent(); defer { endutxent() }
-        while let entry = getutxent() {
-            var e = entry.pointee
-            func text<T>(_ field: inout T) -> String {
-                withUnsafeBytes(of: &field) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
-            }
-            if e.ut_type == USER_PROCESS, text(&e.ut_line) == "console", text(&e.ut_user) == NSUserName() {
-                login = e.ut_tv.tv_sec
-            }
-        }
-        guard let login else { return false }
-        return (0..<120).contains(Int(Date().timeIntervalSince1970) - login)
-    }()
-}
-
-/// App menu items that need the Settings window.
-struct AppMenuItems: View {
-    let model: AppModel
-    @Environment(\.openSettings) private var openSettings
-    @AppStorage("settingsPane") private var pane = SettingsPane.general
-
-    var body: some View {
-        Button(tr("About cam-face")) {
-            CamAbout.show(tagline: tr("Unlocks your own Mac with your face, on this Mac only."), link: CamAppIdentity.camFace.repositoryURL)
-        }
-        Button(tr("Check for Updates…")) {
-            pane = .updates
-            openSettings()
-            model.updates.check()
-        }
-    }
-}
-
-struct CamFaceApp: App {
-    @NSApplicationDelegateAdaptor private var delegate: AppDelegate
-    @State private var model = AppModel()
-    var body: some Scene {
-        Window("cam-face", id: "main") { MainView(model: model) }
-            .windowResizability(.contentMinSize)
-            .commands {
-                CommandGroup(replacing: .appInfo) { AppMenuItems(model: model) }
-            }
-        Settings { SettingsView(model: model, updates: model.updates) }
     }
 }

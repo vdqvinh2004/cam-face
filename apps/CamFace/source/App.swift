@@ -51,6 +51,10 @@ import SwiftUI
     private(set) var modelReady = ModelStore.current() != nil
     private(set) var modelBusy = false
     private(set) var modelMessage: String?
+    /// Settings › General › Show in menu bar. Off works like Raycast: no icon; opening cam-face again shows Settings.
+    var showInMenuBar: Bool {
+        didSet { UserDefaults.standard.set(showInMenuBar, forKey: "showInMenuBar") }
+    }
     /// Settings › General › Language. System follows macOS.
     var language: CamLanguageChoice {
         didSet {
@@ -77,8 +81,8 @@ import SwiftUI
     @ObservationIgnored private let hud = LockScreenHUD()
     @ObservationIgnored private var tokens: [NSObjectProtocol] = []
     @ObservationIgnored private var timer: Timer?
-    /// A login launch closes the window once, on its first appearance (see `MainView`).
-    @ObservationIgnored var windowHiddenAtLogin = false
+    /// Opens Settings at a pane; set by the menu bar (`AppDelegate`).
+    @ObservationIgnored var showSettings: (SettingsPane) -> Void = { _ in }
     @ObservationIgnored private var lockedAt: UInt64 = 0
     @ObservationIgnored private var lastEnd: UInt64 = 0
     /// One activity-started scan per lock or wake: after a failed scan the owner types the password, and
@@ -93,6 +97,7 @@ import SwiftUI
         language = choice
         CamLanguage.isVietnamese = CamLanguage.resolve(choice)
         enabled = defaults.bool(forKey: "enabled")
+        showInMenuBar = defaults.object(forKey: "showInMenuBar") as? Bool ?? true
         let storedScan = defaults.integer(forKey: "scanSeconds")
         scanSeconds = Self.scanChoices.contains(storedScan) ? storedScan : 12
         limits = defaults.data(forKey: "guard").flatMap { try? JSONDecoder().decode(UnlockGuard.self, from: $0) } ?? UnlockGuard()
@@ -103,7 +108,7 @@ import SwiftUI
         if let data = stored.data, let saved = GalleryCodec.decode(data) { gallery = saved; sampleCount = saved.count }
         message = enrolled ? tr("Your face is enrolled.") : tr("No face enrolled yet.")
         locked = SessionSnapshot.current()?.locked ?? false
-        record("APP_READY pid=\(getpid()) enabled=\(enabled) enrolled=\(enrolled) samples=\(sampleCount) password=\(passwordSaved) trusted=\(trusted) camera=\(cameraAllowed) paused=\(limits.paused?.rawValue ?? "no") lock_badge=\(hud.aboveLockScreen) password_access=\(passwordAccess) launch=\(AppDelegate.launchedAtLogin ? "login" : "user")")
+        record("APP_READY pid=\(getpid()) enabled=\(enabled) enrolled=\(enrolled) samples=\(sampleCount) password=\(passwordSaved) trusted=\(trusted) camera=\(cameraAllowed) paused=\(limits.paused?.rawValue ?? "no") lock_badge=\(hud.aboveLockScreen) password_access=\(passwordAccess)")
         ModelStore.adoptBundled()
         // After a restart the owner must unlock once with the password, like Touch ID.
         if let boot = bootTime() {
@@ -390,17 +395,17 @@ import SwiftUI
             policy.submissionTimedOut(episode: id)
             record("PASSWORD_UNAVAILABLE id=\(id) status=\(status)"); return
         }
-        let outcome = KeyDelivery.type(secret) { KeyDelivery.lockScreenCheck(reference) }
+        let (outcome, nudged) = KeyDelivery.type(secret) { KeyDelivery.lockScreenCheck(reference) }
         if case .refused(_, let at) = outcome {
             // Stopped before Return. Pause only if part of the password may sit in the field.
             policy.submissionTimedOut(episode: id)
             let stillLocked = SessionSnapshot.current()?.locked == true
             let pause = stillLocked && at > 0
             if pause { updateGuard { $0.submissionFailed() } }
-            record("DELIVERY_ABORTED id=\(id) \(outcome.log) still_locked=\(stillLocked)" + (pause ? " paused=submission_failed" : ""))
+            record("DELIVERY_ABORTED id=\(id) \(outcome.log) nudged=\(nudged) still_locked=\(stillLocked)" + (pause ? " paused=submission_failed" : ""))
             sync(); return
         }
-        record("SUBMITTED id=\(id) keys_checked=each")
+        record("SUBMITTED id=\(id) keys_checked=each nudged=\(nudged)")
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(8))
             policy.submissionTimedOut(episode: id)
@@ -494,7 +499,11 @@ import SwiftUI
             let rest = Array(arguments.dropFirst())
             exit(SelfTest.run(model: rest.first, fixtures: rest.dropFirst().first) ? 0 : 1)
         }
-        CamFaceApp.main()
+        MainActor.assumeIsolated {
+            let delegate = AppDelegate()
+            NSApplication.shared.delegate = delegate
+            withExtendedLifetime(delegate) { NSApplication.shared.run() }
+        }
     }
 }
 
@@ -630,6 +639,18 @@ enum SelfTest {
             pressed.append($0); return true } == .refused("secure_input_off", at: 1) && pauses == 0, "delivery-no-wait-mid-password")
         pressed = []
         check(KeyDelivery.deliver(keys, allowed: { nil }) { pressed.append($0); return true } == .sent && pressed == keys, "delivery-all-keys")
+        // Shift is tapped once, before the first key, only while Secure Input is off; never for the owner's typing.
+        var nudges = 0; checks = 0
+        _ = KeyDelivery.deliver(keys, allowed: { checks += 1; return checks <= 3 ? "secure_input_off" : nil }, pause: {},
+                                nudge: { nudges += 1 }) { _ in true }
+        check(nudges == 1, "delivery-taps-shift-once-for-secure-input")
+        nudges = 0
+        _ = KeyDelivery.deliver(keys, allowed: { "owner_typing" }, pause: {}, nudge: { nudges += 1 }) { _ in true }
+        _ = KeyDelivery.deliver(keys, allowed: { "not_locked" }, pause: {}, nudge: { nudges += 1 }) { _ in true }
+        checks = 0
+        _ = KeyDelivery.deliver(keys, allowed: { checks += 1; return checks == 2 ? "secure_input_off" : nil }, pause: {},
+                                nudge: { nudges += 1 }) { _ in true }
+        check(nudges == 0, "delivery-no-shift-otherwise")
         check(KeyDelivery.lockScreenCheck(SessionSnapshot.current() ?? s) != nil, "delivery-refused-while-unlocked")
 
         check(!SecretStore.password.exists() && SecretStore.password.read().status == errSecNotAvailable, "vault-absent-outside-bundle")

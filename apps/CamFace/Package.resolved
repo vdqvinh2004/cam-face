@@ -1,13 +1,13 @@
 {
-  "originHash" : "57be949f60c143810fa5071cbee9b6f8871410f6ea44aee70e957f60f9b6498f",
+  "originHash" : "f18422f6216320d2c43aee47ca029b0764b42d4855d79cc897236351ef320ef0",
   "pins" : [
     {
       "identity" : "cam-kit",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/vdqvinh2004/cam-kit",
       "state" : {
-        "revision" : "cbdaa0f5cf205fe9025af7b0e2e94a4fe86a920c",
-        "version" : "0.1.0"
+        "revision" : "1b926c266b15ad2a330631b1642cb5741e328377",
+        "version" : "0.2.0"
       }
     }
   ],

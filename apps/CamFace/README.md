@@ -48,22 +48,26 @@ login password with HID key events, which reach whatever has focus. Read [SECURI
    - when the typed password did not unlock within 8 s. If the stored password is no longer correct
      at the next manual unlock, it is deleted.
 
-cam-face is a Dock app with no menu bar icon. Closing its window keeps it running in the background,
-and face unlock keeps working. Click the Dock icon to show the window again. **Quit cam-face** in
-Settings → General, or Command-Q, quits it, and face unlock then stops until cam-face is opened
-again. Opening cam-face always shows its window, except a launch at login after setup is complete.
-That case counts as any launch within 2 min of the owner's console login (utmpx). The window is created
-and then closed at once, because a SwiftUI `Window` that was never created does not reopen from the
-Dock. `APP_READY … launch=login|user` records which case applied.
+cam-face is a menu bar app, like CamLid: no Dock icon (`LSUIElement`). It keeps running in the background, and face
+unlock works only while it runs. **Launch at login** (Settings → General, also offered in the setup list) keeps it
+running after a restart. **Quit cam-face** in the menu, in Settings → General, or Command-Q while its window is active,
+stops it until cam-face is opened again. Opening cam-face while it runs shows Settings. At launch, Settings opens by
+itself only while setup is unfinished, so a login launch shows nothing but the menu bar icon. Turning off **Show in
+menu bar** (Settings → General) hides that icon too, like Raycast: cam-face keeps unlocking, and opening it again from
+Spotlight, Raycast or Finder shows Settings.
+
 ## Interface, language and updates
 
 The interface follows the Cam Group design shared with CamLid through **CamKit**
 ([cam-kit](https://github.com/vdqvinh2004/cam-kit), see its `DESIGN.md`): status labels, notice cards and the empty state come from CamKit.
 
-- Main window: **Overview** (state, setup checklist, unlock switch, lock to try), **Face** (model, ring
-  enrollment, test), **Password**, **Activity** (log).
-- **Settings** (Command-,): **General** (language, open at login, quit), **Unlock** (scan time),
-  **Updates**. The app menu has **About cam-face** and **Check for Updates…**.
+- Menu bar icon (`source/MenuBar.swift`): the Face ID symbol when on, dimmed when off, with a warning badge when
+  paused or setup is unfinished. Left-click opens the **dashboard** (state, unlock switch, failed matches, scan time,
+  last attempt, Activity, Lock Screen to Try). Right-click or Control-click opens the menu: Unlock with Your Face,
+  Lock Screen to Try, Settings…, Activity…, Check for Updates…, About cam-face, Quit cam-face.
+- **Settings** (Command-,) is a native preference window with a toolbar, General first and Updates last:
+  **General** (language, open at login, quit), **Unlock** (state, setup list, unlock switch, scan time, lock to try),
+  **Face** (model, ring enrollment, test), **Password**, **Activity** (log), **Updates**. It keeps the last pane.
 - Language: English or Vietnamese, following the system unless chosen in Settings → General. Strings are
   English keys in `source/Resources/Localizable.xcstrings`; CamKit carries its own.
 - Updates: CamKit's GitHub release updater, as in CamLid. It reads public releases of
@@ -76,8 +80,9 @@ The interface follows the Cam Group design shared with CamLid through **CamKit**
   `~/Library/Application Support/cam-face/Model` only if every file matches the pinned hashes
   (`source/ModelStore.swift`).
 
-The icon is `icon/AppIcon.icon` (Icon Composer format, with a hand-drawn glyph), compiled by `actool`
-in `build.sh`.
+The icon is `icon/AppIcon.icon` (Icon Composer format): an orange (cam) with the Face ID mark, on the same cream
+(Light) and night-with-stars (Dark) tiles as CamLid. `swift icon/make-app-icon.swift icon` draws it, with the peel,
+leaf and tiles copied from CamLid's icon script. `build.sh` compiles it with `actool`.
 
 The log is `~/Library/Logs/cam-face.log`. It holds events, counts and scores only: no images,
 vectors or password. Settings live in UserDefaults `local.camface.app`: `enabled`, `guard` (the
@@ -104,16 +109,16 @@ shell. `CamFace --vault-probe` reports whether the items exist without reading t
 ## Setup
 
 1. Open `CamFace.app`.
-2. In **Overview → Setup**:
+2. Settings opens at **Unlock**. In **Setup**:
    - press **Allow Camera**;
    - press **Request Accessibility** and enable cam-face in System Settings → Privacy & Security →
      Accessibility;
    - quit and reopen the app if the status does not update.
-3. In **Face**, press **Enroll Face**: look straight, then turn your head until the ring is green. Use
+3. In **Settings → Face**, press **Enroll Face**: look straight, then turn your head until the ring is green. Use
    **Test Recognition** to check, and blink during the check.
-4. In **Password**, type the Mac password and press **Check and Save**.
-5. In **Overview**, turn on **Unlock with your face** and, if you want, **Settings → General → Open at Login**.
-6. Press **Lock Screen to Try** (or Control-Command-Q). Wait about 3 s, tap Shift or move the
+4. In **Settings → Password**, type the Mac password and press **Check and Save**.
+5. In **Settings → Unlock**, turn on **Unlock with your face**, and in **Settings → General** turn on **Launch at login**.
+6. Press **Lock Screen to Try** (dashboard, menu or Settings → Unlock; or Control-Command-Q). Wait about 3 s, tap Shift or move the
    mouse, then look at the camera and blink.
 
 Control rounds to run after that: cover the camera, show a photo on a phone, and let another person
