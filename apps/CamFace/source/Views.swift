@@ -423,7 +423,7 @@ struct UpdateSettings: View {
     var body: some View {
         CamSettingsPane {
             CamUpdatesSettings(automaticChecks: Binding(get: { updates.automaticChecks }, set: { updates.setAutomaticChecks($0) })) {
-                CamUpdatesView(identity: .camFace, snapshot: updates.snapshot, canCheck: updates.canCheck,
+                CamUpdatesView(identity: .camFace, snapshot: model.updateSnapshot ?? updates.snapshot, canCheck: updates.canCheck,
                                canInstall: updates.canInstall,
                                describe: { reason, _ in reason == "cameraBusy" ? tr("Installing waits until the camera stops scanning or enrolling.") : nil },
                                onCheck: updates.check, onInstall: { updates.installAvailable(consented: $0) })
