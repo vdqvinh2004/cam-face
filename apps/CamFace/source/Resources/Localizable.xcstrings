@@ -11,32 +11,12 @@
         }
       }
     },
-    "%lld face samples": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld mẫu khuôn mặt"
-          }
-        }
-      }
-    },
     "%lld percent of the ring done": {
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
             "value": "Đã hoàn thành %lld phần trăm vòng tròn"
-          }
-        }
-      }
-    },
-    "%lld s": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld giây"
           }
         }
       }
@@ -151,16 +131,6 @@
         }
       }
     },
-    "Allow the camera and Accessibility, enroll your face and save your password.": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cho phép camera và Trợ năng, đăng ký khuôn mặt và lưu mật khẩu."
-          }
-        }
-      }
-    },
     "Allowed": {
       "localizations": {
         "vi": {
@@ -257,16 +227,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Đóng cửa sổ"
-          }
-        }
-      }
-    },
-    "Continue Setup…": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tiếp tục thiết lập…"
           }
         }
       }
@@ -401,16 +361,6 @@
         }
       }
     },
-    "Face Unlock": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mở khóa bằng khuôn mặt"
-          }
-        }
-      }
-    },
     "Face enrolled (%lld samples, stored in the Keychain).": {
       "localizations": {
         "vi": {
@@ -461,42 +411,12 @@
         }
       }
     },
-    "Face scan time: %lld seconds": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Thời gian quét khuôn mặt: %lld giây"
-          }
-        }
-      }
-    },
     "Failed matches in a row": {
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
             "value": "Lần không khớp liên tiếp"
-          }
-        }
-      }
-    },
-    "Failed matches in a row: %lld of %lld": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Số lần không khớp liên tiếp: %lld trên %lld"
-          }
-        }
-      }
-    },
-    "Finish setting up face unlock": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hoàn tất thiết lập mở khóa bằng khuôn mặt"
           }
         }
       }
@@ -557,16 +477,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Lượt gần nhất"
-          }
-        }
-      }
-    },
-    "Last attempt: %@": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lần thử gần nhất: %@"
           }
         }
       }
@@ -1331,6 +1241,16 @@
         }
       }
     },
+    "This looks like a photo or a screen.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trông như ảnh chụp hoặc màn hình."
+          }
+        }
+      }
+    },
     "Timed out": {
       "localizations": {
         "vi": {
@@ -1387,16 +1307,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mở khóa"
-          }
-        }
-      }
-    },
-    "Unlock with Your Face": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mở khóa bằng khuôn mặt"
           }
         }
       }
@@ -1477,16 +1387,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "có chớp mắt"
-          }
-        }
-      }
-    },
-    "cam-face %@ is available": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đã có cam-face %@"
           }
         }
       }

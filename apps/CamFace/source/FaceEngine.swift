@@ -8,8 +8,9 @@ import Foundation
 // Apple Vision face + landmark detection → five-point similarity alignment → FaceLiVTv2-S FP32
 // Core ML (model/MODEL.md, CC BY-SA 4.0) → 512-D embedding. Enrollment builds a Face ID-style ring gallery.
 // Unlock comparison considers only the face nearest the centre and also needs a basic liveness cue
-// (a blink, or a real head turn that changes the nose/eye perspective). Thresholds are uncalibrated;
-// the liveness cue stops a still photo, not a video or a mask.
+// (a blink, or a real head turn that changes the nose/eye perspective) and no sign of a screen or a device
+// (SpoofCues). Thresholds are uncalibrated; this stops a still photo and an obvious phone or tablet, not a
+// good video or a mask.
 
 struct FacePoint: Sendable, Equatable { var x: Double, y: Double }
 
@@ -197,11 +198,76 @@ struct Liveness: Sendable {
     var live: Bool { blink || headTurned }
 }
 
+/// Deny-only evidence of a photo or video held up to the camera: either cue on 3 frames of a scan fails it.
+/// Its absence proves nothing. Cues after Glance (github.com/jonnyoo/glance, MIT); thresholds are first estimates.
+struct SpoofCues: Sendable {
+    static let framesNeeded = 3
+    /// Clipped near-white pixels (all channels ≥ 235, within 10 of each other) as a share of the sampled face,
+    /// and the share of them in one clump: glass glare is one sheet, skin shine is small scattered spots.
+    static let glareShare = 0.03, glareClump = 0.5
+    private(set) var glareFrames = 0, deviceFrames = 0
+
+    mutating func add(glare: Bool, device: Bool) {
+        if glare { glareFrames += 1 }
+        if device { deviceFrames += 1 }
+    }
+    var denied: String? {
+        deviceFrames >= Self.framesNeeded ? "device" : glareFrames >= Self.framesNeeded ? "glare" : nil
+    }
+
+    /// Screen glare on the aligned 112×112 crop (planar RGB in [−1, 1]). Samples the lower forehead and the
+    /// cheeks, nose and mouth, skipping the eye band, where glasses reflect the Mac's own screen.
+    static func glare(_ tensor: [Float]) -> Bool {
+        let side = 112, plane = side*side
+        guard tensor.count == 3*plane else { return false }
+        let rows = Array(16..<38) + Array(64..<100), columns = 16..<96
+        var mask = [Bool](repeating: false, count: plane), count = 0
+        for row in rows {
+            for column in columns {
+                let i = row*side + column
+                let r = tensor[i], g = tensor[plane + i], b = tensor[2*plane + i]
+                let low = (Double(min(r, g, b)) + 1)*127.5, high = (Double(max(r, g, b)) + 1)*127.5
+                if low >= 235, high - low <= 10 { mask[i] = true; count += 1 }
+            }
+        }
+        guard Double(count) >= glareShare*Double(rows.count*columns.count) else { return false }
+        // Largest 4-connected clump.
+        var seen = mask.map { !$0 }, largest = 0
+        for start in mask.indices where !seen[start] {
+            var stack = [start], size = 0
+            seen[start] = true
+            while let i = stack.popLast() {
+                size += 1
+                let r = i/side, c = i%side
+                for (dr, dc) in [(0, 1), (0, -1), (1, 0), (-1, 0)] {
+                    let nr = r + dr, nc = c + dc
+                    guard nr >= 0, nr < side, nc >= 0, nc < side, !seen[nr*side + nc] else { continue }
+                    seen[nr*side + nc] = true; stack.append(nr*side + nc)
+                }
+            }
+            largest = max(largest, size)
+        }
+        return Double(largest) >= glareClump*Double(count)
+    }
+
+    /// A device-shaped rectangle (normalized, like the face box) that holds the face and is at most 8 times its
+    /// area: a phone or tablet held up, not a doorway or window behind the person.
+    static func device(face: CGRect, rectangles: [CGRect]) -> Bool {
+        let faceArea = face.width*face.height
+        guard faceArea > 0 else { return false }
+        return rectangles.contains { r in
+            let inside = r.intersection(face), area = r.width*r.height
+            return !inside.isNull && inside.width*inside.height >= 0.9*faceArea && area >= 1.5*faceArea && area <= 8*faceArea
+        }
+    }
+}
+
 struct MatchPolicy: Sendable {
     static let threshold: Float = 0.45, framesNeeded = 3, framesForNoMatch = 5
     private(set) var hits = 0, scored = 0
     private(set) var best: Float?
     var liveness = Liveness()
+    var spoof = SpoofCues()
 
     /// Best score among the faces of one frame; returns true once enough frames matched.
     mutating func add(_ score: Float) -> Bool {
@@ -211,8 +277,9 @@ struct MatchPolicy: Sendable {
         return matched
     }
     var matched: Bool { hits >= Self.framesNeeded }
-    var accepted: Bool { matched && liveness.live }
+    var accepted: Bool { matched && liveness.live && spoof.denied == nil }
     func decision(cancelled: Bool) -> Decision {
+        if spoof.denied != nil { return .nomatch }
         if accepted { return .match }
         return !cancelled && scored >= Self.framesForNoMatch ? .nomatch : .unavailable
     }
@@ -244,6 +311,7 @@ struct CameraOutcome: Sendable {
     var decision: Decision = .unavailable
     var best: Float?
     var hits = 0, scored = 0, blink = false, headTurned = false
+    var denied: String?
     var rejected: [String: Int] = [:]
 }
 
@@ -335,6 +403,7 @@ final class FaceCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
             outcome.decision = policy.decision(cancelled: reason != "match" && reason != "deadline")
             outcome.best = policy.best; outcome.hits = policy.hits; outcome.scored = policy.scored
             outcome.blink = policy.liveness.blink; outcome.headTurned = policy.liveness.headTurned
+            outcome.denied = policy.spoof.denied
         }
         let callback = finished
         finished = nil; report = nil
@@ -349,14 +418,21 @@ final class FaceCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
         autoreleasepool { process(pixel) }
     }
 
-    private struct Candidate { var face: VNFaceObservation; var points: [FacePoint]; var vector: [Float]; var eye: Double? }
+    private struct Candidate {
+        var face: VNFaceObservation; var points: [FacePoint]; var vector: [Float]; var eye: Double?; var glare = false
+    }
 
     private func process(_ pixel: CVPixelBuffer) {
         let width = CVPixelBufferGetWidth(pixel), height = CVPixelBufferGetHeight(pixel)
         imageSize = CGSize(width: width, height: height)
         let request = VNDetectFaceLandmarksRequest()
         request.revision = VNDetectFaceLandmarksRequestRevision3
-        guard (try? VNImageRequestHandler(cvPixelBuffer: pixel, orientation: .up).perform([request])) != nil else {
+        // Phone and tablet outlines, only while comparing (Glance's first estimates).
+        let rectangles = VNDetectRectanglesRequest()
+        rectangles.minimumConfidence = 0.6; rectangles.minimumSize = 0.15; rectangles.maximumObservations = 3
+        rectangles.minimumAspectRatio = 0.35; rectangles.maximumAspectRatio = 1; rectangles.quadratureTolerance = 30
+        let comparing: Bool = { if case .compare = mode { return true } else { return false } }()
+        guard (try? VNImageRequestHandler(cvPixelBuffer: pixel, orientation: .up).perform(comparing ? [request, rectangles] : [request])) != nil else {
             reject("vision_failed"); return
         }
         // The face nearest the centre first (owner choice), larger faces breaking ties.
@@ -376,12 +452,14 @@ final class FaceCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
             guard aligned.outside <= 0.3 else { reasons.append("out_of_frame"); continue }
             guard (30...230).contains(aligned.meanLuma), aligned.lumaSD >= 8 else { reasons.append("lighting"); continue }
             guard let vector = (try? model?.embed(aligned.tensor)) ?? nil else { reasons.append("model"); continue }
-            candidates.append(.init(face: face, points: points, vector: vector, eye: Self.eyeOpenness(face, width: width, height: height)))
+            candidates.append(.init(face: face, points: points, vector: vector, eye: Self.eyeOpenness(face, width: width, height: height),
+                                    glare: comparing && SpoofCues.glare(aligned.tensor)))
         }
         if candidates.isEmpty { reject(reasons.first ?? "no_face", boxes: faces.map { box($0, matched: false) }); return }
         switch mode {
         case .enroll: enroll(candidates[0])
-        case .compare(let gallery): compare(candidates, gallery: gallery, all: faces)
+        case .compare(let gallery):
+            compare(candidates, gallery: gallery, all: faces, devices: (rectangles.results ?? []).map(\.boundingBox))
         }
     }
 
@@ -404,9 +482,14 @@ final class FaceCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
         if enrollment.complete { finish("enrollment_complete") }
     }
 
-    private func compare(_ candidates: [Candidate], gallery: [[Float]], all: [VNFaceObservation]) {
+    private func compare(_ candidates: [Candidate], gallery: [[Float]], all: [VNFaceObservation], devices: [CGRect]) {
         let c = candidates[0], score = FaceMath.best(c.vector, gallery: gallery)
         _ = policy.add(score)
+        policy.spoof.add(glare: c.glare, device: SpoofCues.device(face: c.face.boundingBox, rectangles: devices))
+        if let denied = policy.spoof.denied {
+            send(.init(message: tr("This looks like a photo or a screen."), boxes: all.map { box($0, matched: false) }, score: score))
+            finish("spoof_\(denied)"); return
+        }
         if score >= MatchPolicy.threshold { policy.liveness.add(eye: c.eye, h: FaceMath.pose(c.points).h) }
         let message = !policy.matched ? (score >= MatchPolicy.threshold ? trf("Match (%lld/%lld frames).", policy.hits, MatchPolicy.framesNeeded) : tr("No match yet."))
             : policy.liveness.live ? tr("Match, and signs of a live person.") : tr("Matched. Blink or turn your head a little.")

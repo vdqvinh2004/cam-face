@@ -158,50 +158,6 @@ extension AppModel {
 
 // MARK: - Dashboard (menu bar)
 
-/// The menu bar dashboard in CamKit's layout (CamLid is the reference).
-struct DashboardView: View {
-    @Bindable var model: AppModel
-    @ObservedObject var updates: UpdateController
-    let open: (SettingsPane) -> Void
-
-    var body: some View {
-        CamDashboard {
-            CamDashboardHeader(model.status.title, systemImage: model.status.symbol) { open(.activity) }
-            if updates.snapshot.phase == .available, let version = updates.snapshot.version {
-                Button { open(.updates) } label: {
-                    Label(trf("cam-face %@ is available", version), systemImage: "arrow.down.circle.fill").font(.caption)
-                }
-                .buttonStyle(.link)
-            }
-            CamDashboardDetail(trf("Last attempt: %@", model.attemptText))
-            if let pause = model.pauseText {
-                CamNoticeCard(tone: .warning, systemImage: "pause.circle", title: pause)
-            } else if !model.setupComplete {
-                CamNoticeCard(tone: .warning, systemImage: "checklist", title: tr("Finish setting up face unlock"),
-                              message: tr("Allow the camera and Accessibility, enroll your face and save your password."),
-                              actionTitle: tr("Continue Setup…"), onAction: { open(.unlock) })
-            }
-            HStack(spacing: 5) {
-                CamActionPill(tr("Face Unlock"), systemImage: "faceid", selected: model.enabled) { model.enabled.toggle() }
-                    .disabled(!model.setupComplete)
-                    .accessibilityValue(model.enabled ? tr("On") : tr("Off"))
-                    .help(tr("Unlock with your face"))
-                CamActionPill(tr("Lock Screen to Try"), systemImage: "lock") { model.lockNow() }
-                    .disabled(!model.ready || model.limits.paused != nil)
-            }
-            HStack(spacing: 6) {
-                CamMetricChip(value: "\(model.limits.failures)/\(UnlockGuard.maximumFailures)", systemImage: "xmark.circle",
-                              detail: trf("Failed matches in a row: %lld of %lld", model.limits.failures, UnlockGuard.maximumFailures),
-                              attention: model.limits.failures > 0)
-                CamMetricChip(value: trf("%lld s", model.scanSeconds), systemImage: "timer",
-                              detail: trf("Face scan time: %lld seconds", model.scanSeconds), widest: [trf("%lld s", 30)])
-                CamMetricChip(value: model.enrolled ? "\(model.sampleCount)" : "–", systemImage: "faceid",
-                              detail: model.enrolled ? trf("%lld face samples", model.sampleCount) : tr("Not enrolled"))
-            }
-        }
-    }
-}
-
 // MARK: - Settings panes
 
 struct UnlockPane: View {

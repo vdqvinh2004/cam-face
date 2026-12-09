@@ -1,7 +1,7 @@
 # cam-face app
 
 The user-space app. It unlocks the owner's own locked macOS session with the built-in camera, by typing the
-login password with HID key events, which reach whatever has focus. Read [SECURITY.md](../../SECURITY.md) first.
+login password as key events sent to this session's `loginwindow`. Read [SECURITY.md](../../SECURITY.md) first.
 
 ## How it works
 
@@ -27,12 +27,18 @@ login password with HID key events, which reach whatever has focus. Read [SECURI
    fails, the keys the owner types for the password do not start another one. The scan time is set in **Settings → Unlock → Face
    scan time**: 5, 8, 12 (default), 20 or 30 s. The episode window is the scan time plus 3 s.
 4. **Match.** A match needs a score ≥ 0.45 on 3 frames, plus a liveness cue: a blink, or a head
-   turn that changes the nose/eye geometry. A match without that cue counts as `nomatch`.
+   turn that changes the nose/eye geometry. A match without that cue counts as `nomatch`. Two deny cues
+   end the scan as `nomatch` once either is seen on 3 frames: clipped glare in one clump on the cheeks or
+   lower forehead (the eye band is skipped, since glasses reflect the screen), and a rectangle that holds
+   the face and is 1.5–8 times its area (a phone or tablet held up).
 5. **Typing the password.** On a match, the app runs the episode preflight (same user, same audit
-   session, still locked, within 15 s, single candidate). It then reads the password and types
-   Command-A, the password and Return. Before **each** key it checks again that the same session is
-   still locked and that Secure Input is on (loginwindow turns it on while its password field has
-   focus). The first key also waits, up to 2 s, until the owner has not pressed a key for 0.5 s
+   session, still locked, within 15 s, single candidate). It then reads the password and posts
+   Command-Right and Command-Delete (to empty the field; both are the same key on every layout), the
+   password and Return, all to this session's `loginwindow` (`postToPid`), never to the HID tap, so no
+   key can reach another app after an unlock (idea from [Glance](https://github.com/jonnyoo/glance)).
+   Before **each** key it checks again that the same session is still locked. Before the first
+   password key it waits up to 2 s for Secure Input (the password field is up) and logs `field_ready`,
+   but types either way. The first key also waits, up to 2 s, until the owner has not pressed a key for 0.5 s
    (`owner_typing`), so it never lands in the middle of the owner's own typing. If either check fails, typing stops before the rest of the password and Return are sent,
    and the log records `DELIVERY_ABORTED`. If the Mac is still locked at that point, face unlock
    pauses. A `com.apple.screenIsUnlocked` notification confirms the unlock.
@@ -62,9 +68,8 @@ The interface follows the Cam Group design shared with CamLid through **CamKit**
 ([cam-kit](https://github.com/vdqvinh2004/cam-kit), see its `DESIGN.md`): status labels, notice cards and the empty state come from CamKit.
 
 - Menu bar icon (`source/MenuBar.swift`): the Face ID symbol when on, dimmed when off, with a warning badge when
-  paused or setup is unfinished. Left-click opens the **dashboard** (state, unlock switch, failed matches, scan time,
-  last attempt, Activity, Lock Screen to Try). Right-click or Control-click opens the menu: Unlock with Your Face,
-  Lock Screen to Try, Settings…, Activity…, Check for Updates…, About cam-face, Quit cam-face.
+  paused or setup is unfinished. Any click opens one short menu: Settings…, Activity…, Check for Updates…, About
+  cam-face, Quit cam-face. There is no dashboard; the face unlock switch is in Settings → Unlock.
 - **Settings** (Command-,) is a native preference window with a toolbar, General first and Updates last:
   **General** (language, open at login, quit), **Unlock** (state, setup list, unlock switch, scan time, lock to try),
   **Face** (model, ring enrollment, test), **Password**, **Activity** (log), **Updates**. It keeps the last pane.
@@ -118,7 +123,7 @@ shell. `CamFace --vault-probe` reports whether the items exist without reading t
    **Test Recognition** to check, and blink during the check.
 4. In **Settings → Password**, type the Mac password and press **Check and Save**.
 5. In **Settings → Unlock**, turn on **Unlock with your face**, and in **Settings → General** turn on **Launch at login**.
-6. Press **Lock Screen to Try** (dashboard, menu or Settings → Unlock; or Control-Command-Q). Wait about 3 s, tap Shift or move the
+6. Press **Lock Screen to Try** (menu or Settings → Unlock; or Control-Command-Q). Wait about 3 s, tap Shift or move the
    mouse, then look at the camera and blink.
 
 Control rounds to run after that: cover the camera, show a photo on a phone, and let another person
@@ -141,12 +146,11 @@ typing (including Command-A) was accepted at the Lock Screen.
   lid-open (`wake`) trigger are untested on the device.
 - Thresholds (match 0.45, blink 0.65/0.85, head range 0.10) are uncalibrated, and no false-accept
   rate has been measured. A video or a mask can pass.
-- Keystrokes go to whatever has focus. The per-key check narrows the gap to about one key (about
-  30 ms) but does not close it. Secure Input is a system-wide flag that any app can turn on, so it
-  only hints that the Lock Screen field has focus. Swift copies of the password are not
-  zeroized.
-- Not verified yet: whether macOS 27 turns Secure Input on at the Lock Screen. If it does not, every
-  delivery stops with `secure_input_off`.
+- Not verified on the device yet: typing through `loginwindow` (`postToPid`), which replaced HID typing
+  on 2026-12-08. Swift copies of the password are not zeroized.
+- The spoof cues (screen glare, a phone or tablet outline: 3 frames each) are first estimates and
+  untested against real photos or screens; a scan they fail logs `denied=glare` or `denied=device` and
+  counts as a no-match.
 - If typing stops mid-way while the Mac is still locked, the typed characters stay in the field.
   Clear the field before typing the password by hand.
 - `CGSSessionScreenIsLocked` and the audit-session key are undocumented hints. The lock-screen badge uses

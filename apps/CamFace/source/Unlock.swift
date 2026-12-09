@@ -7,9 +7,9 @@ import OpenDirectory
 import Security
 
 // cam-face unlock path on the owner's Mac (owner decision 2026-12-07):
-// lock → camera recognition → preflight → read the login password from the Keychain → type it with
-// HID key events → observe the unlock. Not hardware-bound: posted key events reach whatever has
-// keyboard focus and are not bound to the account, graphical session or lock episode at the receiver.
+// lock → camera recognition → preflight → read the login password from the Keychain → post it as key events
+// to this session's loginwindow → observe the unlock. Not hardware-bound: the events are synthetic, and the lock
+// checks use undocumented session flags.
 
 // MARK: - Session snapshot
 
@@ -213,88 +213,95 @@ enum KeyDelivery {
             }
         }
     }
-    /// Secure Input comes on only once the Lock Screen password field is up. A mouse move wakes the Lock Screen
-    /// without raising that field (owner trials 2026-12-07 and 2026-12-08: a match, then `secure_input_off`), so the
-    /// first key taps Shift once, the same as the owner would, then waits up to 60 × 50 ms for Secure Input and for
-    /// a pause in the owner's own typing.
-    static let secureInputWaits = 60
-    static let firstKeyWaits: Set<String> = ["secure_input_off", "owner_typing"]
+    /// Before the first key, wait up to 60 × 50 ms for a pause in the owner's own typing.
+    static let typingWaits = 60
     /// The owner pressed a key this recently: they are typing the password themselves.
     static let typingPause = 0.5
-    struct Key: Equatable, Sendable { var code: CGKeyCode; var unit: UniChar?; var command = false }
+    /// The clearing keys raise the password field if only the wallpaper was up (a mouse-only wake, owner trials
+    /// 2026-12-07/08); then wait up to 40 × 50 ms for loginwindow to turn on Secure Input before the password.
+    static let fieldWaits = 40
+    /// ⌘→ then ⌘⌫ empty the field (whatever a wake keypress typed). Both are positional keys, so this works on
+    /// every keyboard layout, unlike ⌘A, whose A moves (on AZERTY it is the Q key).
+    static let clearing = 2
+    struct Key: Equatable, Sendable { var code: CGKeyCode; var text: [UniChar] = []; var command = false }
 
     static var trusted: Bool { AXIsProcessTrusted() && CGPreflightPostEventAccess() }
 
-    /// Command-A (replaces whatever the wake keypress typed; with Command held nothing is typed if the
-    /// field ignores it), the password, then Return.
+    /// The clearing keys, the password one character per event, then Return.
     static func keys(_ text: String) -> [Key] {
-        [Key(code: 0, unit: nil, command: true)] + text.utf16.map { Key(code: 0, unit: $0) } + [Key(code: 36, unit: nil)]
+        [Key(code: 124, command: true), Key(code: 51, command: true)]
+            + text.map { Key(code: 0, text: Array(String($0).utf16)) } + [Key(code: 36)]
     }
 
-    /// Re-checks `allowed` before every key, so a manual unlock (Touch ID, typed password) or a focus
-    /// change mid-way stops delivery before the rest of the password and Return go elsewhere.
-    /// `nudge` (a lone Shift tap) runs at most once, only before the first key and only while Secure Input is off.
-    static func deliver(_ keys: [Key], allowed: () -> String?, pause: () -> Void = { usleep(50_000) },
-                        nudge: () -> Void = {}, press: (Key) -> Bool) -> Outcome {
+    /// Re-checks `allowed` before every key, so a manual unlock (Touch ID, typed password) mid-way stops delivery
+    /// before the rest of the password and Return. Only before the first key does it wait out the owner's typing;
+    /// only before the first password key does it wait for the field (`ready`), and it types even if the field
+    /// never reports ready, since every key goes to loginwindow anyway. Returns whether the field was ready.
+    static func deliver(_ keys: [Key], allowed: () -> String?, ready: () -> Bool = { true },
+                        pause: () -> Void = { usleep(50_000) }, press: (Key) -> Bool) -> (outcome: Outcome, fieldReady: Bool) {
+        var fieldReady = false
         for (index, key) in keys.enumerated() {
-            var reason = allowed(), waits = index == 0 ? secureInputWaits : 0
-            if index == 0, reason == "secure_input_off" { nudge() }
-            while let wait = reason, firstKeyWaits.contains(wait), waits > 0 { pause(); waits -= 1; reason = allowed() }
-            if let reason { return .refused(reason, at: index) }
-            guard press(key) else { return .refused("event_failed", at: index) }
+            var reason = allowed()
+            if index == 0 {
+                var waits = typingWaits
+                while reason == "owner_typing", waits > 0 { pause(); waits -= 1; reason = allowed() }
+            }
+            if index == clearing, reason == nil {
+                var waits = fieldWaits
+                fieldReady = ready()
+                while !fieldReady, reason == nil, waits > 0 { pause(); waits -= 1; fieldReady = ready(); reason = allowed() }
+            }
+            if let reason { return (.refused(reason, at: index), fieldReady) }
+            guard press(key) else { return (.refused("event_failed", at: index), fieldReady) }
         }
-        return .sent
+        return (.sent, fieldReady)
     }
 
-    // shortcut: global HID key events still reach whatever has focus between a check and its key (one
-    // key, about 30 ms). Swift String/Data copies are not zeroized.
-    /// Also returns whether Shift was tapped to raise the password field, for the log.
-    static func type(_ secret: Data, allowed: () -> String?) -> (outcome: Outcome, nudged: Bool) {
+    /// This login session's loginwindow, which owns the Lock Screen. `runningApplications` lists only this GUI
+    /// session, so with Fast User Switching it cannot pick another user's.
+    static func loginWindow() -> pid_t? {
+        NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.loginwindow").first?.processIdentifier
+    }
+
+    // shortcut: Swift String/Data copies of the password are not zeroized.
+    /// Every event goes to loginwindow (`postToPid`), never to the HID tap: a HID event goes to whatever has focus when
+    /// it is delivered, and after an unlock loginwindow hands focus back to the previous app within milliseconds, so
+    /// no check before a key could close that gap (idea from Glance, github.com/jonnyoo/glance, MIT).
+    static func type(_ secret: Data, allowed: () -> String?) -> (outcome: Outcome, fieldReady: Bool) {
         guard trusted else { return (.refused("not_trusted", at: 0), false) }
         guard let text = String(data: secret, encoding: .utf8) else { return (.refused("not_utf8", at: 0), false) }
+        // Fail closed: falling back to the HID tap would reopen the gap this exists to close.
+        guard let target = loginWindow() else { return (.refused("no_loginwindow", at: 0), false) }
         let source = CGEventSource(stateID: .hidSystemState)
-        var nudged = false
-        // Shift types nothing wherever focus is; posted as flag changes, it does not count as the owner typing.
-        let tapShift = {
-            nudged = true
-            guard let down = CGEvent(keyboardEventSource: source, virtualKey: 56, keyDown: true),
-                  let up = CGEvent(keyboardEventSource: source, virtualKey: 56, keyDown: false) else { return }
-            down.type = .flagsChanged; down.flags = .maskShift
-            up.type = .flagsChanged; up.flags = []
-            down.post(tap: .cghidEventTap); usleep(15_000)
-            up.post(tap: .cghidEventTap)
-        }
-        // Only before the first key: the keys posted here reset the same timer.
         var started = false
         let check = {
-            allowed() ?? (!started && CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .keyDown) < typingPause
+            allowed() ?? (loginWindow() != target ? "loginwindow_changed"
+                : !started && CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .keyDown) < typingPause
                 ? "owner_typing" : nil)
         }
-        let outcome = deliver(keys(text), allowed: check, nudge: tapShift) { key in
-            started = true
-            guard let down = CGEvent(keyboardEventSource: source, virtualKey: key.code, keyDown: true),
-                  let up = CGEvent(keyboardEventSource: source, virtualKey: key.code, keyDown: false) else { return false }
-            let flags: CGEventFlags = key.command ? .maskCommand : []
-            down.flags = flags; up.flags = flags
-            if var unit = key.unit {
-                down.keyboardSetUnicodeString(stringLength: 1, unicodeString: &unit)
-                up.keyboardSetUnicodeString(stringLength: 1, unicodeString: &unit)
-            }
-            down.post(tap: .cghidEventTap); usleep(15_000)
-            up.post(tap: .cghidEventTap); usleep(15_000)
+        func post(_ code: CGKeyCode, down: Bool, flags: CGEventFlags, text: [UniChar] = []) -> Bool {
+            guard let event = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down) else { return false }
+            event.flags = flags
+            if !text.isEmpty { text.withUnsafeBufferPointer { event.keyboardSetUnicodeString(stringLength: $0.count, unicodeString: $0.baseAddress) } }
+            event.postToPid(target); usleep(12_000)
             return true
         }
-        return (outcome, nudged)
+        return deliver(keys(text), allowed: check, ready: { IsSecureEventInputEnabled() }) { key in
+            started = true
+            guard key.command else {
+                return post(key.code, down: true, flags: [], text: key.text) && post(key.code, down: false, flags: [], text: key.text)
+            }
+            // A real ⌘ down/up around the key (some fields ignore a bare flag); ⌘ is always released.
+            guard post(55, down: true, flags: .maskCommand) else { return false }
+            defer { _ = post(55, down: false, flags: []) }
+            return post(key.code, down: true, flags: .maskCommand) && post(key.code, down: false, flags: .maskCommand)
+        }
     }
 
-    /// Delivery is allowed only while the same owner session is still locked and Secure Input is on
-    /// (loginwindow turns it on while its password field has focus).
-    // shortcut: Secure Input is a system-wide flag any app can raise, so it is a hint, not proof that
-    // the Lock Screen field has focus; together with the lock flag it narrows, not closes, that gap.
+    /// Delivery is allowed only while the same owner session is still locked.
     static func lockScreenCheck(_ reference: SessionSnapshot) -> String? {
         guard let now = SessionSnapshot.current(), now.sameOwner(as: reference) else { return "session_changed" }
-        guard now.locked else { return "not_locked" }
-        return IsSecureEventInputEnabled() ? nil : "secure_input_off"
+        return now.locked ? nil : "not_locked"
     }
 }
 
