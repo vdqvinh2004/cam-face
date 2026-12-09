@@ -121,6 +121,12 @@ enum FaceMath {
         }
     }
 
+    /// Intersection over the smaller box's area: 1 when one box lies inside the other, 0 when apart.
+    static func overlap(_ a: CGRect, _ b: CGRect) -> Double {
+        let i = a.intersection(b), smaller = min(a.width*a.height, b.width*b.height)
+        return i.isNull || smaller <= 0 ? 0 : Double(i.width*i.height/smaller)
+    }
+
     static func median(_ v: [Double]) -> Double {
         guard !v.isEmpty else { return 0 }
         let s = v.sorted(), n = s.count
@@ -337,17 +343,22 @@ struct SpoofCues: Sendable {
     static let glareShare = 0.03, glareClump = 0.5
     /// A tinted reflection (Glance's sheen cue, MIT): the largest connected region of pixels cooler than this face's
     /// own skin tone and brighter than their surroundings, as a share of the sampled face. Glance fires at 2.24 %.
+    /// Measured and logged only: at 2.24 % on this 112-px crop it denied the owner's real face on every scan (1.3.1,
+    /// 2026-12-09), so it does not deny until real faces and real screens have set a threshold.
     static let sheenBlob = 0.0224
-    private(set) var glareFrames = 0, sheenFrames = 0, deviceFrames = 0
+    private(set) var glareFrames = 0, deviceFrames = 0, sheenValues: [Double] = []
 
-    mutating func add(glare: Bool, sheen: Bool = false, device: Bool) {
+    mutating func add(glare: Bool, sheen: Double? = nil, device: Bool) {
         if glare { glareFrames += 1 }
-        if sheen { sheenFrames += 1 }
+        if let sheen { sheenValues.append(sheen) }
         if device { deviceFrames += 1 }
     }
     var denied: String? {
-        deviceFrames >= Self.framesNeeded ? "device" : glareFrames >= Self.framesNeeded ? "glare"
-            : sheenFrames >= Self.framesNeeded ? "sheen" : nil
+        deviceFrames >= Self.framesNeeded ? "device" : glareFrames >= Self.framesNeeded ? "glare" : nil
+    }
+    /// Median and largest sheen share of the scan, for Activity.
+    var sheenSummary: String {
+        sheenValues.isEmpty ? "" : String(format: "sheen=%.3f/%.3f", FaceMath.median(sheenValues), sheenValues.max() ?? 0)
     }
 
     /// Sampled rows and columns of the aligned crop: lower forehead, cheeks, nose and mouth, not the eye band.
@@ -548,7 +559,7 @@ final class FaceCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
     private var session: AVCaptureSession?
     private var mode = CameraMode.enroll
     private var active = false, token = 0, lastFrame = 0.0, imageSize = CGSize(width: 16, height: 9)
-    private var enrollment = Enrollment(), policy = MatchPolicy(), rejected: [String: Int] = [:]
+    private var enrollment = Enrollment(), policy = MatchPolicy(), rejected: [String: Int] = [:], mainFace: CGRect?
     private var report: (@Sendable (FrameReport) -> Void)?, finished: (@Sendable (CameraOutcome) -> Void)?
 
     init(modelURL: @escaping @Sendable () -> URL?) { self.modelURL = modelURL }
@@ -559,7 +570,7 @@ final class FaceCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
         queue.async { [self] in
             guard !active else { finished(.init(reason: "busy")); return }
             token += 1; active = true; self.mode = mode; self.report = report; self.finished = finished
-            enrollment = Enrollment(); policy = MatchPolicy(); rejected = [:]; lastFrame = 0
+            enrollment = Enrollment(); policy = MatchPolicy(); rejected = [:]; mainFace = nil; lastFrame = 0
             if model == nil, let url = modelURL() { model = try? FaceModel(url: url) }
             guard model != nil else { finish("model_unavailable"); return }
             guard let device = Self.camera(),
@@ -600,7 +611,7 @@ final class FaceCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
             outcome.decision = policy.decision(cancelled: reason != "match" && reason != "deadline")
             outcome.best = policy.best; outcome.hits = policy.hits; outcome.scored = policy.scored
             outcome.blink = policy.liveness.blink; outcome.headTurned = policy.liveness.headTurned
-            outcome.depth = policy.liveness.summary
+            outcome.depth = [policy.liveness.summary, policy.spoof.sheenSummary].filter { !$0.isEmpty }.joined(separator: " ")
             outcome.denied = policy.spoof.denied
         }
         let callback = finished
@@ -617,7 +628,7 @@ final class FaceCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
     }
 
     private struct Candidate {
-        var face: VNFaceObservation; var points: [FacePoint]; var vector: [Float]; var eye: Double?; var glare = false; var sheen = false
+        var face: VNFaceObservation; var points: [FacePoint]; var vector: [Float]; var eye: Double?; var glare = false; var sheen: Double?
         var shape: FaceShape?
     }
 
@@ -652,7 +663,7 @@ final class FaceCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
             guard let vector = (try? model?.embed(aligned.tensor)) ?? nil else { reasons.append("model"); continue }
             candidates.append(.init(face: face, points: points, vector: vector, eye: Self.eyeOpenness(face, width: width, height: height),
                                     glare: comparing && SpoofCues.glare(aligned.tensor),
-                                    sheen: comparing && SpoofCues.sheen(aligned.tensor) >= SpoofCues.sheenBlob,
+                                    sheen: comparing ? SpoofCues.sheen(aligned.tensor) : nil,
                                     shape: comparing ? Self.shape(face, width: width, height: height, eyes: points) : nil))
         }
         if candidates.isEmpty { reject(reasons.first ?? "no_face", boxes: faces.map { box($0, matched: false) }); return }
@@ -684,12 +695,19 @@ final class FaceCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
 
     private func compare(_ candidates: [Candidate], gallery: [[Float]], all: [VNFaceObservation], devices: [CGRect]) {
         let c = candidates[0], score = FaceMath.best(c.vector, gallery: gallery)
-        _ = policy.add(score)
         policy.spoof.add(glare: c.glare, sheen: c.sheen, device: SpoofCues.device(face: c.face.boundingBox, rectangles: devices))
         if let denied = policy.spoof.denied {
             send(.init(message: tr("This looks like a photo or a screen."), boxes: all.map { box($0, matched: false) }, score: score))
             finish("spoof_\(denied)"); return
         }
+        // The main face is the one nearest the centre (owner choice). When it jumps to another face (the owner and a
+        // phone, or two photos), liveness starts over: landmarks of two faces differ like depth (2026-12-09, owner +
+        // phone passed the head turn in 5 frames).
+        if let last = mainFace, FaceMath.overlap(last, c.face.boundingBox) < 0.5 {
+            policy.liveness = Liveness(); rejected["face_switch", default: 0] += 1
+        }
+        mainFace = c.face.boundingBox
+        _ = policy.add(score)
         if score >= MatchPolicy.threshold { policy.liveness.add(eye: c.eye, h: FaceMath.pose(c.points).h, shape: c.shape) }
         let message = !policy.matched ? (score >= MatchPolicy.threshold ? trf("Match (%lld/%lld frames).", policy.hits, MatchPolicy.framesNeeded) : tr("No match yet."))
             : policy.liveness.live ? tr("Match, and signs of a live person.") : tr("Matched. Blink or turn your head a little.")

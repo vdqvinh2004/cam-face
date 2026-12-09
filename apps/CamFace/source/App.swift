@@ -648,6 +648,9 @@ enum SelfTest {
         var held = SpoofCues()
         for _ in 0..<3 { held.add(glare: false, device: true) }
         check(held.denied == "device", "spoof-device-denies")
+        let main = CGRect(x: 0.4, y: 0.3, width: 0.2, height: 0.3)
+        check(FaceMath.overlap(main, main.offsetBy(dx: 0.02, dy: 0.01)) > 0.5, "main-face-moving-stays")
+        check(FaceMath.overlap(main, main.offsetBy(dx: 0.3, dy: 0)) == 0, "main-face-switch-is-apart")
         let face = CGRect(x: 0.4, y: 0.4, width: 0.2, height: 0.25)
         check(SpoofCues.device(face: face, rectangles: [CGRect(x: 0.3, y: 0.25, width: 0.4, height: 0.55)]), "spoof-phone-around-face")
         check(!SpoofCues.device(face: face, rectangles: [CGRect(x: 0, y: 0, width: 1, height: 1)]), "spoof-ignores-room-sized-rectangle")
@@ -681,8 +684,8 @@ enum SelfTest {
         check(SpoofCues.sheen(skin { _, _ in false }) < SpoofCues.sheenBlob, "sheen-ignores-skin")
         check(SpoofCues.sheen(skin { $0 % 16 < 2 && $1 % 16 < 2 }) < SpoofCues.sheenBlob, "sheen-ignores-small-spots")
         var sheened = SpoofCues()
-        for _ in 0..<3 { sheened.add(glare: false, sheen: true, device: false) }
-        check(sheened.denied == "sheen", "spoof-sheen-denies")
+        for _ in 0..<3 { sheened.add(glare: false, sheen: 0.05, device: false) }
+        check(sheened.denied == nil && sheened.sheenSummary == "sheen=0.050/0.050", "spoof-sheen-logged-not-denied")
         check(FaceMath.best(vector(0), gallery: [vector(1), vector(0, noise: 0.1)]) > 0.99, "gallery-best")
 
         // Episode policy

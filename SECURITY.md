@@ -6,8 +6,8 @@ use it.
 ## What it does not protect against
 
 - **It is not Face ID.** It uses an ordinary camera image: no depth or infrared sensor, no Secure Enclave
-  matching. A match needs the same face on 3 frames plus a blink or a small head turn whose landmarks move like a 3D face rather than a flat picture, and glare or a tinted
-  reflection on the face, or a phone or tablet outline around it, fails the scan. That stops a still photo and an obvious screen held
+  matching. A match needs the same face on 3 frames plus a blink or a small head turn whose landmarks move like a 3D face rather than a flat picture, and clipped glare on
+  the face, or a phone or tablet outline around it, fails the scan. That stops a still photo and an obvious screen held
   up, but **a video of you (for example on a screen too close to show its edges) or a good mask can pass.** On public LFW photos (one image
   against one), no stranger in the 6,000 standard pairs reached the 0.45 match threshold, and over 16.5 million pairs
   of different names only twins, sisters, label errors and one unclear pair did ([MODEL.md](apps/CamFace/model/MODEL.md#measured-on-lfw)).

@@ -30,12 +30,13 @@ login password as key events sent to this session's `loginwindow`. Read [SECURIT
    turn that proves depth (after [Glance](https://github.com/jonnyoo/glance)'s flat-vs-3D cues): after at least
    12° of Vision yaw, a homography fitted to the eyes, brows and lips must leave the nose well off that plane
    compared with the eyes' own jitter, in one direction, and the nose offset must track the yaw (`depth=`,
-   `pose_frames=` in Activity). A photo or screen stays on its plane however it is tilted. A match without that cue counts as `nomatch`. Three deny cues
-   end the scan as `nomatch` once one is seen on 3 frames: clipped glare in one clump on the cheeks or
-   lower forehead (the eye band is skipped, since glasses reflect the screen); a tinted reflection that never
-   clips (Glance's sheen cue: one region of ≥ 2.24 % of the sampled face that is cooler than this face's own
-   skin tone and brighter than its surroundings); and a rectangle that holds the face and is 1.5–8 times its
-   area (a phone or tablet held up). The scan uses the Mac's own camera, or else a USB camera or Continuity
+   `pose_frames=` in Activity). A photo or screen stays on its plane however it is tilted. A match without that cue counts as `nomatch`. The scan follows the face nearest the centre; if that
+   switches to another face, liveness starts over (landmarks of two faces differ like depth). Two deny cues
+   end the scan as `nomatch` once either is seen on 3 frames: clipped glare in one clump on the cheeks or
+   lower forehead (the eye band is skipped, since glasses reflect the screen), and a rectangle that holds the
+   face and is 1.5–8 times its area (a phone or tablet held up). A third, Glance's sheen cue (the largest region
+   cooler than this face's own skin tone and brighter than its surroundings), is only measured and logged
+   (`sheen=median/max` in Activity): at Glance's 2.24 % it denied the owner's real face on every scan in 1.3.1. The scan uses the Mac's own camera, or else a USB camera or Continuity
    Camera, never a virtual camera.
 5. **Typing the password.** On a match, the app runs the episode preflight (same user, same audit
    session, still locked, within 15 s, single candidate). It then reads the password and posts
@@ -160,7 +161,7 @@ typing (including Command-A) was accepted at the Lock Screen.
 - Not verified on the device yet: typing through `loginwindow` (`postToPid`), which replaced HID typing
   on 2026-12-08. Swift copies of the password are not zeroized.
 - The spoof cues (screen glare, a phone or tablet outline: 3 frames each) are first estimates and
-  untested against real photos or screens; a scan they fail logs `denied=glare` or `denied=device` and
+  barely tested against real photos or screens; a scan they fail logs `denied=glare` or `denied=device` and
   counts as a no-match.
 - If typing stops mid-way while the Mac is still locked, the typed characters stay in the field.
   Clear the field before typing the password by hand.
