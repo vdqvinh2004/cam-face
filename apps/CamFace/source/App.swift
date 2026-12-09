@@ -62,6 +62,10 @@ import SwiftUI
             CamLanguage.isVietnamese = CamLanguage.resolve(language)
         }
     }
+    /// The update state, copied from `updates` by the menu bar's subscription. The Updates pane reads this: in the first
+    /// Settings window after launch, its own subscription to the controller stopped redrawing, so a check stayed on
+    /// "Checking…" (2026-12-09), while observed model properties kept updating.
+    var updateSnapshot: UpdateSnapshot?
     @ObservationIgnored private(set) lazy var updates: UpdateController = {
         // The daily check is on unless the owner turned it off (owner choice 2026-12-09; CamKit's default is off).
         UserDefaults.standard.register(defaults: ["\(CamAppIdentity.camFace.assetPrefix)AutomaticUpdateChecks": true])

@@ -20,8 +20,11 @@ import SwiftUI
         observe()
         // UpdateController is an ObservableObject, outside the observation tracking above. @Published sends before
         // the value is set, so the render runs on the next turn.
-        updateWatch = model.updates.$snapshot.removeDuplicates().sink { [weak self] _ in
-            Task { @MainActor in self?.renderStatusItem() }
+        updateWatch = model.updates.$snapshot.removeDuplicates().sink { [weak self] snapshot in
+            Task { @MainActor in
+                self?.model.updateSnapshot = snapshot
+                self?.renderStatusItem()
+            }
         }
         // First launch, or setup not finished: show where to start. A login launch after setup shows nothing.
         if !model.setupComplete { showSettings(.unlock) }
