@@ -63,6 +63,8 @@ import SwiftUI
         }
     }
     @ObservationIgnored private(set) lazy var updates: UpdateController = {
+        // The daily check is on unless the owner turned it off (owner choice 2026-12-09; CamKit's default is off).
+        UserDefaults.standard.register(defaults: ["\(CamAppIdentity.camFace.assetPrefix)AutomaticUpdateChecks": true])
         let updates = UpdateController(identity: .camFace) { [weak self] in
             // Replacing the app while the camera runs would end a scan or an enrollment half way.
             UpdateSafety(installBlocker: (self?.busy ?? false) || (self?.policy.active ?? false) ? "cameraBusy" : nil)
@@ -467,7 +469,7 @@ import SwiftUI
     // MARK: Log (events, counts and scores only: no images, vectors or secrets)
 
     private static func summary(_ o: CameraOutcome) -> String {
-        "result=\(o.decision.rawValue) reason=\(o.reason) hits=\(o.hits)/\(o.scored) best=\(o.best.map { String(format: "%.2f", $0) } ?? "-") blink=\(o.blink) head=\(o.headTurned) denied=\(o.denied ?? "-") rejected=\(counts(o.rejected))"
+        "result=\(o.decision.rawValue) reason=\(o.reason) hits=\(o.hits)/\(o.scored) best=\(o.best.map { String(format: "%.2f", $0) } ?? "-") blink=\(o.blink) head=\(o.headTurned) \(o.depth.isEmpty ? "" : o.depth + " ")denied=\(o.denied ?? "-") rejected=\(counts(o.rejected))"
     }
     private static func counts(_ c: [String: Int]) -> String {
         c.sorted { $0.value > $1.value }.map { "\($0.key):\($0.value)" }.joined(separator: ",")
@@ -494,6 +496,11 @@ import SwiftUI
         if arguments.first == "--vault-probe" { // attributes only: never shows a keychain dialog
             print("VAULT_PROBE password=\(SecretStore.password.exists()) gallery=\(SecretStore.gallery.exists())")
             exit(0)
+        }
+        if arguments.first == "--bench-lfw" {
+            let rest = Array(arguments.dropFirst())
+            guard rest.count == 3 else { print("usage: CamFace --bench-lfw <model.mlmodelc> <lfw image dir> <pairs.txt>"); exit(2) }
+            exit(Bench.lfw(model: rest[0], images: rest[1], pairs: rest[2]) ? 0 : 1)
         }
         if arguments.first == "--self-test" {
             let rest = Array(arguments.dropFirst())
@@ -567,9 +574,52 @@ enum SelfTest {
         var halfBlink = Liveness()
         for eye in [0.30, 0.31, 0.12, 0.20] { halfBlink.add(eye: eye, h: 0) }
         check(!halfBlink.blink, "liveness-blink-needs-reopen")
-        var turn = Liveness()
-        for i in 0..<10 { turn.add(eye: nil, h: Double(i)*0.02) }
-        check(turn.headTurned && !turn.blink, "liveness-head-turn")
+        // Head turn: a 3D face turned 15° (22° without yaw: this nose is shallow, so h moves less) proves depth; the same face flat (a photo) turned 30° does not, even when
+        // Vision reports the yaw. Eyes, brows, lips (fit) and nose (probe), eye distance 1, seen from 8 eye
+        // distances at 800 px focal length with ±1.7 px jitter, over 10 seeds.
+        typealias P3 = (x: Double, y: Double, z: Double)
+        func ring(_ cx: Double, _ cy: Double, _ rx: Double, _ ry: Double, _ n: Int, _ z: Double) -> [P3] {
+            (0..<n).map { k -> P3 in
+                let a = Double(k)*2*Double.pi/Double(n)
+                return (x: cx + rx*cos(a), y: cy + ry*sin(a), z: z)
+            }
+        }
+        let brows: [P3] = (0..<10).map { k -> P3 in
+            let side: Double = k < 5 ? -1 : 1
+            return (x: side*(0.25 + Double(k % 5)*0.12), y: -0.35, z: 0.05)
+        }
+        let fit3D: [P3] = ring(-0.5, 0, 0.18, 0.07, 8, 0) + ring(0.5, 0, 0.18, 0.07, 8, 0) + brows + ring(0, 1.15, 0.4, 0.15, 12, 0.1)
+        let ridge: [P3] = (0..<6).map { k -> P3 in (x: 0, y: 0.1 + Double(k)*0.12, z: 0.2 + Double(k)*0.07) }
+        let probe3D: [P3] = ridge + [(x: -0.22, y: 0.78, z: 0.22), (x: 0, y: 0.8, z: 0.3), (x: 0.22, y: 0.78, z: 0.22)]
+        var seed: UInt64 = 7
+        func jitter() -> Double { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Double(seed >> 11)/Double(1 << 53)*3.4 - 1.7 }
+        func turned(flat: Bool, degrees: Double, yaw: Bool) -> Liveness {
+            var l = Liveness()
+            for i in 0..<15 {
+                let angle = degrees*Double(i)/14*Double.pi/180
+                func project(_ p: [P3]) -> [FacePoint] {
+                    p.map { p -> FacePoint in
+                        let z = flat ? 0 : p.z, x = p.x*cos(angle) + z*sin(angle), d = 8 + p.x*sin(angle) - z*cos(angle)
+                        return FacePoint(x: 800*x/d + jitter(), y: 800*p.y/d + jitter())
+                    }
+                }
+                let fit = project(fit3D), probe = project(probe3D)
+                func mean(_ p: ArraySlice<FacePoint>) -> FacePoint { .init(x: p.map(\.x).reduce(0, +)/8, y: p.map(\.y).reduce(0, +)/8) }
+                let points = [mean(fit[0..<8]), mean(fit[8..<16]), probe[7], fit[26 + 6], fit[26]]
+                l.add(eye: nil, h: FaceMath.pose(points).h,
+                      shape: FaceShape(fit: fit, probe: probe, eyeCount: 16, eyeDistance: hypot(points[1].x - points[0].x, points[1].y - points[0].y),
+                                       yaw: yaw ? angle : nil))
+            }
+            return l
+        }
+        let runs = (0..<10).map { _ in (real: turned(flat: false, degrees: 15, yaw: true), noYaw: turned(flat: false, degrees: 22, yaw: false),
+                                         flat: turned(flat: true, degrees: 30, yaw: true), flatNoYaw: turned(flat: true, degrees: 30, yaw: false)) }
+        check(runs.allSatisfy { $0.real.headTurned && !$0.real.blink }, "liveness-head-turn-3d")
+        check(runs.allSatisfy { $0.noYaw.headTurned }, "liveness-head-turn-3d-without-yaw")
+        check(runs.allSatisfy { !$0.flat.headTurned && !$0.flatNoYaw.headTurned }, "liveness-flat-turn-no-depth")
+        var noShape = Liveness()
+        for i in 0..<10 { noShape.add(eye: nil, h: Double(i)*0.02) }
+        check(!noShape.headTurned, "liveness-head-turn-needs-landmarks")
 
         // Decision
         var p = MatchPolicy()
@@ -609,6 +659,26 @@ enum SelfTest {
         check(!SpoofCues.glare(crop { $0 % 5 < 2 && $1 % 5 < 2 }), "glare-scattered-shine")
         check(!SpoofCues.glare(crop { row, _ in (40..<62).contains(row) }), "glare-ignores-eye-band")
         check(!SpoofCues.glare(crop { _, _ in false }), "glare-none")
+        // Sheen: a cool, brighter reflected bar on warm skin fires; even cool light over the whole face, skin texture
+        // and a few small cool spots do not.
+        func skin(_ cool: (Int, Int) -> Bool, tint: (r: Float, g: Float, b: Float) = (200, 150, 120)) -> [Float] {
+            var t = [Float](repeating: 0, count: 3*112*112)
+            for row in 0..<112 {
+                for column in 0..<112 {
+                    let texture = Float((row*7 + column*13) % 9) - 4 // ±4 luma of skin texture
+                    let rgb: [Float] = cool(row, column) ? [175, 185, 205] : [tint.r + texture, tint.g + texture, tint.b + texture]
+                    for c in 0..<3 { t[c*112*112 + row*112 + column] = rgb[c]/127.5 - 1 }
+                }
+            }
+            return t
+        }
+        check(SpoofCues.sheen(skin { (70..<82).contains($0) && (20..<92).contains($1) }) >= SpoofCues.sheenBlob, "sheen-reflected-bar")
+        check(SpoofCues.sheen(skin({ _, _ in false }, tint: (150, 160, 190))) < SpoofCues.sheenBlob, "sheen-ignores-cool-lit-face")
+        check(SpoofCues.sheen(skin { _, _ in false }) < SpoofCues.sheenBlob, "sheen-ignores-skin")
+        check(SpoofCues.sheen(skin { $0 % 16 < 2 && $1 % 16 < 2 }) < SpoofCues.sheenBlob, "sheen-ignores-small-spots")
+        var sheened = SpoofCues()
+        for _ in 0..<3 { sheened.add(glare: false, sheen: true, device: false) }
+        check(sheened.denied == "sheen", "spoof-sheen-denies")
         check(FaceMath.best(vector(0), gallery: [vector(1), vector(0, noise: 0.1)]) > 0.99, "gallery-best")
 
         // Episode policy

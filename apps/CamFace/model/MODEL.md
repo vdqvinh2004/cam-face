@@ -18,6 +18,40 @@ downloads it, and the app downloads it on first launch, from the `model-1` relea
   their PyTorch reference embeddings. The cam-face self-test checks that pair 0 still reproduces its
   reference (cosine > 0.999).
 
+## Measured on LFW
+
+On 2026-12-09, `CamFace --bench-lfw <model.mlmodelc> <lfw dir> <pairs.txt>` (`source/Bench.swift`) ran the app's own
+pipeline on [Labeled Faces in the Wild](https://vis-www.cs.umass.edu/lfw/): Vision landmarks, the same alignment and
+checks as a scan (`FaceCamera.prepare`), and this model. It used the unaligned `lfw.tgz` (SHA-256
+`055f7d9c632d7370e6fb4afc7468d40f970c34a80d4c6f50ffec63f5a8d536c0`) and `pairs.txt` (`ea42330c…dc1592`), on a
+MacBook Air. Each test compares one photo against one photo. The app is stricter: it compares 3 frames from your own
+camera against 11 enrolled samples.
+
+- **Images.** 9,410 of 9,415 were usable (3 had no face, 1 was out of frame, 1 was too small). Per image, Vision took
+  4.7 ms and the model 1.9 ms (p50).
+- **Standard 6,000 pairs.** Accuracy was 99.73 % (10-fold). The highest score between two different people was 0.187.
+
+  | Threshold | Strangers accepted (of 3,000) | Same person missed (of 3,000) |
+  |---|---|---|
+  | 0.30 | 0 | 44 (1.5 %) |
+  | 0.40 | 0 | 128 (4.3 %) |
+  | **0.45** (the app) | **0** | 237 (7.9 %) |
+  | 0.50 | 0 | 441 (14.7 %) |
+
+  LFW pairs mix years, poses and lighting, so the miss rate is far higher than on one person in front of one camera.
+- **16.5 million pairs of different names** (the first photo of each of 5,747 people). 32 pairs reached 0.45. By
+  name, by pixel comparison and by eye, they were:
+  - the same photo filed under two names (4);
+  - the same person under two names or spellings, such as Doc and Glenn Rivers, or Bison Dele and Brian Williams;
+  - twins or sisters: Tia and Tamara Mowry 0.79, Claire and Morgan Hentzen 0.72, James and Oliver Phelps 0.51,
+    Ashley and Mary-Kate Olsen 0.49, Carolina and Isabela Moraes 0.47;
+  - one unclear pair, Jaqueline Godoy and Kelly Santos, at 0.54 (one of the two photos is blurred).
+
+  No pair of clearly unrelated strangers reached 0.45. Below it, the highest scores again included sisters (0.40), so
+  a twin or a close relative can pass.
+
+These are public photos, not a false-accept rate for your camera and room. The images are not in this repository.
+
 ## License and attribution
 
 - The model is **FaceLiVT** by its upstream authors (Hugging Face `novendrastywn/FaceLiVT`), declared

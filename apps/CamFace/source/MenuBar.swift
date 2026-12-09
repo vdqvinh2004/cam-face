@@ -1,26 +1,35 @@
 import AppKit
 import CamKit
+import Combine
 import SwiftUI
 
 // cam-face lives in the menu bar (Cam Design System): no Dock icon. Any click on its icon opens one short menu
 // (Settings, Activity, Check for Updates, About, Quit); Settings is a native preference window with a toolbar.
+// A release found by the update check adds "Update to x.y.z…" on top of the menu and a dot on the icon. With the
+// icon hidden, it shows in Settings › Updates, which opening cam-face again goes to while an update waits.
 // Face unlock works only while the app runs; Launch at login keeps it running after a restart.
 
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
     private let model = AppModel()
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private var settings: CamSettingsWindow?
+    private var updateWatch: AnyCancellable?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         model.showSettings = { [weak self] in self?.showSettings($0) }
         observe()
+        // UpdateController is an ObservableObject, outside the observation tracking above. @Published sends before
+        // the value is set, so the render runs on the next turn.
+        updateWatch = model.updates.$snapshot.removeDuplicates().sink { [weak self] _ in
+            Task { @MainActor in self?.renderStatusItem() }
+        }
         // First launch, or setup not finished: show where to start. A login launch after setup shows nothing.
         if !model.setupComplete { showSettings(.unlock) }
     }
 
-    /// Opening cam-face again (Finder, Spotlight) while it runs shows Settings.
+    /// Opening cam-face again (Finder, Spotlight) while it runs shows Settings, at Updates while an update waits.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        showSettings(nil)
+        showSettings(availableUpdate != nil ? .updates : nil)
         return false
     }
 
@@ -39,10 +48,11 @@ import SwiftUI
         // On: Face ID mark. Off: the same mark, dimmed. Paused or setup needed: a warning badge. Words go to VoiceOver.
         let symbol = model.ready && model.pauseText == nil || model.setupComplete && !model.enabled
             ? "faceid" : "person.crop.circle.badge.exclamationmark"
-        let label = trf("cam-face: %@", status.title)
+        let update = availableUpdate
+        let label = trf("cam-face: %@", status.title) + (update.map { ", " + trf("update %@ available", $0) } ?? "")
         let image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
         image?.isTemplate = true
-        button.image = image
+        button.image = update != nil ? image.map(Self.withDot) : image
         button.appearsDisabled = model.setupComplete && !model.enabled
         button.toolTip = label
         button.setAccessibilityLabel(label)
@@ -53,8 +63,37 @@ import SwiftUI
         settings?.refreshLabels()
     }
 
+    /// The newer release the update check found, if any.
+    private var availableUpdate: String? {
+        let snapshot = model.updates.snapshot
+        return snapshot.phase == .available ? snapshot.version : nil
+    }
+
+    /// The symbol with a dot at its top right, cut out of the mark so it reads at menu bar size. Still a template.
+    private static func withDot(_ symbol: NSImage) -> NSImage {
+        let size = symbol.size
+        let image = NSImage(size: size, flipped: false) { rect in
+            symbol.draw(in: rect)
+            let d = size.width*0.30, gap = size.width*0.07
+            let dot = NSRect(x: size.width - d, y: size.height - d, width: d, height: d)
+            NSGraphicsContext.current?.compositingOperation = .clear
+            NSBezierPath(ovalIn: dot.insetBy(dx: -gap, dy: -gap)).fill()
+            NSGraphicsContext.current?.compositingOperation = .sourceOver
+            NSColor.black.setFill()
+            NSBezierPath(ovalIn: dot).fill()
+            return true
+        }
+        image.isTemplate = true
+        image.accessibilityDescription = symbol.accessibilityDescription
+        return image
+    }
+
     private func statusMenu() -> NSMenu {
         let menu = NSMenu()
+        if let version = availableUpdate {
+            menu.addItem(item(trf("Update to %@…", version), #selector(openUpdates)))
+            menu.addItem(.separator())
+        }
         menu.addItem(item(tr("Settings…"), #selector(openSettings), key: ","))
         menu.addItem(item(tr("Activity…"), #selector(openActivity)))
         menu.addItem(item(tr("Check for Updates…"), #selector(checkForUpdates)))
@@ -102,6 +141,8 @@ import SwiftUI
 
     @objc private func openSettings() { showSettings(nil) }
     @objc private func openActivity() { showSettings(.activity) }
+    /// The Update button lives in Settings › Updates, which also asks first when a scan would be ended.
+    @objc private func openUpdates() { showSettings(.updates) }
     @objc private func checkForUpdates() {
         showSettings(.updates)
         model.updates.check()

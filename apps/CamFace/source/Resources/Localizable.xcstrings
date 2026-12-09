@@ -1341,6 +1341,16 @@
         }
       }
     },
+    "Update to %@…": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cập nhật lên %@…"
+          }
+        }
+      }
+    },
     "Updates": {
       "localizations": {
         "vi": {
@@ -1437,6 +1447,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "có xoay đầu"
+          }
+        }
+      }
+    },
+    "update %@ available": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "có bản cập nhật %@"
           }
         }
       }
