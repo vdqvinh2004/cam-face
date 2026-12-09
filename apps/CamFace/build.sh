@@ -4,8 +4,8 @@
 # survive rebuilds (an ad-hoc signature changes with every build).
 set -eu
 umask 077
-version=1.2.0   # CFBundleShortVersionString; release tags are v<version>
-build_number=3
+version=1.3.0   # CFBundleShortVersionString; release tags are v<version>
+build_number=4
 here=$(CDPATH='' cd -- "$(dirname "$0")" && pwd)
 build="$here/build"
 rm -rf "$build"; mkdir -p "$build"

@@ -80,7 +80,9 @@ Settings › General. Until cam-face runs again, only your password unlocks the 
 ### Updating
 
 *Check for Updates…* opens Settings › Updates, where *Check for Updates* asks GitHub for the newest release. The same
-tab can also check once a day (off by default). Nothing is downloaded until you click *Update*. The download must match
+tab checks once a day (on by default; turn it off there). When a newer release is found, the menu bar icon gets a dot
+and the menu starts with *Update to x.y.z…*. With the icon hidden, the update shows in Settings › Updates, which
+opening cam-face again goes to while an update waits. Nothing is downloaded until you click *Update*. The download must match
 its published SHA-256, the signing certificate of the installed app, the bundle identifier and the version before it
 replaces the app. Installing waits while the camera is scanning or enrolling. The replaced app is kept in
 `~/Library/Application Support/cam-face/Update/previous`.
@@ -91,8 +93,8 @@ Everything stays on the Mac. No images are stored. The face samples (vectors) an
 Keychain, reached only through the bundled `CamFaceVault` helper, which serves only cam-face itself. The log,
 `~/Library/Logs/cam-face.log`, holds events, counts and scores only: no images, vectors or passwords.
 
-The network use is the update check (GitHub's public releases API, no account or cookies, when you ask or once a day if
-you turn that on), an update you start, and the one-time model download, all to github.com.
+The network use is the update check (GitHub's public releases API, no account or cookies, when you ask and once a day
+unless you turn that off), an update you start, and the one-time model download, all to github.com.
 
 ## Building from source
 
@@ -117,8 +119,9 @@ cam-face has no third-party code dependencies besides the face model.
 
 ## Limitations
 
-- Not Face ID: no depth or infrared sensor, so a video or a mask can pass. Thresholds are not calibrated on many people,
-  and no false-accept rate has been measured ([SECURITY.md](SECURITY.md)).
+- Not Face ID: no depth or infrared sensor, so a video or a mask can pass. On public LFW photos the model
+  scores 99.73 %, and no stranger passed 0.45 except twins, sisters and one unclear pair; that is not a rate for
+  your camera, and a twin or close relative may pass ([MODEL.md](apps/CamFace/model/MODEL.md#measured-on-lfw)).
 - The password is typed as synthetic key events. They go to the Lock Screen process only, but macOS has no API that
   ties them to one lock or one session.
 - The Lock Screen badge and some lock checks use undocumented macOS interfaces, which may change.

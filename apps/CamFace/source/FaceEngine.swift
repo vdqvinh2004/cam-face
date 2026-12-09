@@ -8,7 +8,7 @@ import Foundation
 // Apple Vision face + landmark detection → five-point similarity alignment → FaceLiVTv2-S FP32
 // Core ML (model/MODEL.md, CC BY-SA 4.0) → 512-D embedding. Enrollment builds a Face ID-style ring gallery.
 // Unlock comparison considers only the face nearest the centre and also needs a basic liveness cue
-// (a blink, or a real head turn that changes the nose/eye perspective) and no sign of a screen or a device
+// (a blink, or a head turn whose landmarks move like a 3D face, not a flat photo or screen) and no sign of a screen or a device
 // (SpoofCues). Thresholds are uncalibrated; this stops a still photo and an obvious phone or tablet, not a
 // good video or a mask.
 
@@ -69,6 +69,62 @@ enum FaceMath {
         let mid = FacePoint(x: (p[0].x + p[1].x)/2, y: (p[0].y + p[1].y)/2)
         let eye = max(hypot(p[1].x - p[0].x, p[1].y - p[0].y), 1e-6)
         return ((p[2].x - mid.x)/eye, (p[2].y - mid.y)/eye)
+    }
+
+    /// The homography (a flat plane seen from another angle) that best maps `a` onto `b`, as a function. Least
+    /// squares on normalized points, then twice reweighted (Tukey) so a few moving points (lips) count less. After
+    /// Glance's LandmarkGeometry (MIT). nil for fewer than 6 points or a degenerate fit.
+    static func homography(_ a: [FacePoint], _ b: [FacePoint]) -> ((FacePoint) -> FacePoint)? {
+        guard a.count == b.count, a.count >= 6 else { return nil }
+        func norm(_ p: [FacePoint]) -> (cx: Double, cy: Double, s: Double)? {
+            let n = Double(p.count), cx = p.map(\.x).reduce(0, +)/n, cy = p.map(\.y).reduce(0, +)/n
+            let spread = p.map { hypot($0.x - cx, $0.y - cy) }.reduce(0, +)/n
+            return spread > 1e-9 ? (cx, cy, spread) : nil
+        }
+        guard let ta = norm(a), let tb = norm(b) else { return nil }
+        let na = a.map { FacePoint(x: ($0.x - ta.cx)/ta.s, y: ($0.y - ta.cy)/ta.s) }
+        let nb = b.map { FacePoint(x: ($0.x - tb.cx)/tb.s, y: ($0.y - tb.cy)/tb.s) }
+        func solve(_ weights: [Double]) -> [Double]? {
+            // Normal equations for h11…h32 (h33 = 1), augmented, then Gauss–Jordan with pivoting.
+            var m = [[Double]](repeating: [Double](repeating: 0, count: 9), count: 8)
+            for ((p, q), w) in zip(zip(na, nb), weights) where w > 0 {
+                for r in [[p.x, p.y, 1, 0, 0, 0, -p.x*q.x, -p.y*q.x, q.x], [0, 0, 0, p.x, p.y, 1, -p.x*q.y, -p.y*q.y, q.y]] {
+                    for i in 0..<8 { for j in 0..<9 { m[i][j] += w*r[i]*r[j] } }
+                }
+            }
+            for c in 0..<8 {
+                guard let pivot = (c..<8).max(by: { abs(m[$0][c]) < abs(m[$1][c]) }), abs(m[pivot][c]) > 1e-12 else { return nil }
+                m.swapAt(c, pivot)
+                for r in 0..<8 where r != c {
+                    let f = m[r][c]/m[c][c]
+                    for j in c..<9 { m[r][j] -= f*m[c][j] }
+                }
+            }
+            return (0..<8).map { m[$0][8]/m[$0][$0] }
+        }
+        func apply(_ h: [Double], _ p: FacePoint) -> FacePoint {
+            let w = h[6]*p.x + h[7]*p.y + 1
+            return .init(x: (h[0]*p.x + h[1]*p.y + h[2])/w, y: (h[3]*p.x + h[4]*p.y + h[5])/w)
+        }
+        guard var h = solve(Array(repeating: 1, count: na.count)) else { return nil }
+        for _ in 0..<2 {
+            let residuals = zip(na, nb).map { hypot(apply(h, $0).x - $1.x, apply(h, $0).y - $1.y) }
+            let cutoff = 4.685*1.4826*max(median(residuals), 1e-4)
+            var weights = residuals.map { r -> Double in let u = r/cutoff; return u >= 1 ? 0 : pow(1 - u*u, 2) }
+            if weights.filter({ $0 > 0 }).count < 6 { weights = Array(repeating: 1, count: na.count) }
+            guard let refined = solve(weights) else { break }
+            h = refined
+        }
+        return { [h] p in
+            let q = apply(h, FacePoint(x: (p.x - ta.cx)/ta.s, y: (p.y - ta.cy)/ta.s))
+            return FacePoint(x: q.x*tb.s + tb.cx, y: q.y*tb.s + tb.cy)
+        }
+    }
+
+    static func median(_ v: [Double]) -> Double {
+        guard !v.isEmpty else { return 0 }
+        let s = v.sorted(), n = s.count
+        return n % 2 == 1 ? s[n/2] : (s[n/2 - 1] + s[n/2])/2
     }
 
     struct Aligned { var tensor: [Float]; var meanLuma: Double; var lumaSD: Double; var outside: Double }
@@ -175,27 +231,101 @@ struct Enrollment: Sendable {
 
 enum Decision: String, Sendable { case match, nomatch, unavailable }
 
-/// Basic anti-photo cue, fed only with frames of the matched face.
+/// Landmarks for the flat-vs-3D test, in image pixels and Vision's fixed order (Glance's split): `fit` lies on one
+/// shallow surface (eyes first, then brows and outer lips), `probe` sticks out of it (nose, nose crest, median line).
+struct FaceShape: Sendable {
+    var fit: [FacePoint], probe: [FacePoint], eyeCount: Int, eyeDistance: Double
+    var yaw: Double?   // Vision's own estimate, radians, when it reports one
+}
+
+/// Liveness, fed only with frames of the matched face: a blink, or a head turn that proves depth.
+/// The depth test follows Glance's flatVs3D and depthPose cues (github.com/jonnyoo/glance, MIT; thresholds are its
+/// real-device seeds): over the last frames, a homography fitted to eyes, brows and lips must leave the nose well
+/// off the plane, compared with the eyes' own misfit (jitter), in one consistent direction; and the nose offset must
+/// track Vision's yaw. A photo or screen, however it is tilted, stays on its plane. A video of a real turn still passes.
 struct Liveness: Sendable {
     /// A blink: eye openness drops below 65 % of the open reference, then recovers above 85 %.
-    static let closedRatio = 0.65, reopenRatio = 0.85, headRange = 0.10
+    static let closedRatio = 0.65, reopenRatio = 0.85
+    /// Enough rotation to tell flat from 3D: 12° of Vision yaw, or 0.10 eye distances of nose turn without yaw.
+    static let minimumYaw = 12*Double.pi/180, headRange = 0.10
+    static let window = 30, framesNeeded = 2, depthLevel = 0.25, poseCorrelation = 0.6
+    static let excessFloor = 1.15, excessCeiling = 2.0, coherenceFloor = 0.35, motionGate = 0.008, noiseFloor = 0.002
     private(set) var openReference = 0.0, closedSeen = false, blink = false
-    private var recent: [Double] = [], smoothedMin = Double.infinity, smoothedMax = -Double.infinity
+    /// Latest depth score (0…1) and turn, and how many frames each cue fired on, for Activity.
+    private(set) var depth = 0.0, turn = 0.0, depthFrames = 0, poseFrames = 0, yawSeen = false
+    private var recent: [(h: Double, shape: FaceShape)] = []
 
-    mutating func add(eye: Double?, h: Double) {
-        // Median of three damps landmark jitter so a still photo does not look like a head turn.
-        recent = Array((recent + [h]).suffix(3))
-        if recent.count == 3 {
-            let median = recent.sorted()[1]
-            smoothedMin = min(smoothedMin, median); smoothedMax = max(smoothedMax, median)
-        }
+    mutating func add(eye: Double?, h: Double, shape: FaceShape? = nil) {
+        if let shape { addDepth(h: h, shape: shape) }
         guard let eye, eye.isFinite, eye > 0 else { return }
         if openReference > 0 && eye < openReference*Self.closedRatio { closedSeen = true }
         else if closedSeen && eye > openReference*Self.reopenRatio { blink = true }
         openReference = max(openReference, eye)
     }
-    var headTurned: Bool { smoothedMax - smoothedMin >= Self.headRange }
+    var headTurned: Bool { depthFrames >= Self.framesNeeded && (!yawSeen || poseFrames >= Self.framesNeeded) }
     var live: Bool { blink || headTurned }
+    var summary: String {
+        String(format: "depth=%.2f depth_frames=%d pose_frames=%d turn=%.2f%@", depth, depthFrames, poseFrames,
+               yawSeen ? turn*180/Double.pi : turn, yawSeen ? "deg" : "h")
+    }
+
+    private mutating func addDepth(h: Double, shape: FaceShape) {
+        recent = Array((recent + [(h, shape)]).suffix(Self.window))
+        let posed = recent.compactMap { r in r.shape.yaw.map { (h: r.h, yaw: $0) } }
+        yawSeen = yawSeen || posed.count >= 3
+        let hs = recent.map(\.h)
+        if posed.count >= 3 { turn = posed.map(\.yaw).max()! - posed.map(\.yaw).min()! } else { turn = hs.max()! - hs.min()! }
+        guard turn >= (posed.count >= 3 ? Self.minimumYaw : Self.headRange), recent.count >= 3 else { return }
+        if let score = Self.depthScore(recent.map(\.shape)) {
+            depth = score
+            if score >= Self.depthLevel { depthFrames += 1 }
+        }
+        // Nose offset against tan(yaw); either sign, since only a flat face stays uncorrelated.
+        if posed.count >= 4, let r = Self.correlation(posed.map(\.h), posed.map { tan($0.yaw) }), abs(r) >= Self.poseCorrelation {
+            poseFrames += 1
+        }
+    }
+
+    /// 0…1, higher is more like a real face; nil when too few frame pairs moved enough to judge.
+    static func depthScore(_ shapes: [FaceShape]) -> Double? {
+        let n = shapes.count
+        var pairs = (0..<(n - 1)).map { ($0, $0 + 1, 1.0) }
+        let half = max(n/2, 2)
+        if n > 4 { pairs += (0..<(n - half)).map { ($0, $0 + half, 2.0) } }
+        if n > 2 { pairs.append((0, n - 1, 3)) }
+        var excess: [(Double, Double)] = [], coherence: [(Double, Double)] = []
+        for (i, j, weight) in pairs {
+            let a = shapes[i], b = shapes[j]
+            guard a.fit.count == b.fit.count, a.probe.count == b.probe.count, a.probe.count >= 2, b.eyeDistance > 0,
+                  let map = FaceMath.homography(a.fit, b.fit) else { continue }
+            let iod = b.eyeDistance
+            let motion = zip(a.fit, b.fit).map { hypot($1.x - $0.x, $1.y - $0.y) }.reduce(0, +)/(Double(a.fit.count)*iod)
+            guard motion >= motionGate else { continue }
+            let noise = FaceMath.median(zip(a.fit.prefix(b.eyeCount), b.fit.prefix(b.eyeCount))
+                .map { hypot($1.x - map($0).x, $1.y - map($0).y)/iod })
+            let vectors = zip(a.probe, b.probe).map { (($1.x - map($0).x)/iod, ($1.y - map($0).y)/iod) }
+            let magnitudes = vectors.map { hypot($0.0, $0.1) }, mean = magnitudes.reduce(0, +)/Double(magnitudes.count)
+            excess.append((FaceMath.median(magnitudes)/max(noise, noiseFloor), weight))
+            coherence.append((mean > 1e-8 ? hypot(vectors.map(\.0).reduce(0, +), vectors.map(\.1).reduce(0, +))/Double(vectors.count)/mean : 0, weight))
+        }
+        guard excess.count >= 2 else { return nil }
+        func weightedMedian(_ v: [(Double, Double)]) -> Double {
+            let sorted = v.sorted { $0.0 < $1.0 }, total = sorted.map(\.1).reduce(0, +)
+            var sum = 0.0
+            for (value, weight) in sorted { sum += weight; if sum >= total/2 { return value } }
+            return sorted.last!.0
+        }
+        let coherent = min(max((weightedMedian(coherence) - coherenceFloor)/(1 - coherenceFloor), 0), 1)
+        let excessScore = min(max((weightedMedian(excess) - excessFloor)/(excessCeiling - excessFloor), 0), 1)
+        return excessScore*(0.35 + 0.65*coherent)
+    }
+
+    static func correlation(_ x: [Double], _ y: [Double]) -> Double? {
+        let n = Double(x.count), mx = x.reduce(0, +)/n, my = y.reduce(0, +)/n
+        var c = 0.0, vx = 0.0, vy = 0.0
+        for (a, b) in zip(x, y) { c += (a - mx)*(b - my); vx += (a - mx)*(a - mx); vy += (b - my)*(b - my) }
+        return vx > 0 && vy > 0 ? c/(vx*vy).squareRoot() : nil
+    }
 }
 
 /// Deny-only evidence of a photo or video held up to the camera: either cue on 3 frames of a scan fails it.
@@ -205,14 +335,84 @@ struct SpoofCues: Sendable {
     /// Clipped near-white pixels (all channels ≥ 235, within 10 of each other) as a share of the sampled face,
     /// and the share of them in one clump: glass glare is one sheet, skin shine is small scattered spots.
     static let glareShare = 0.03, glareClump = 0.5
-    private(set) var glareFrames = 0, deviceFrames = 0
+    /// A tinted reflection (Glance's sheen cue, MIT): the largest connected region of pixels cooler than this face's
+    /// own skin tone and brighter than their surroundings, as a share of the sampled face. Glance fires at 2.24 %.
+    static let sheenBlob = 0.0224
+    private(set) var glareFrames = 0, sheenFrames = 0, deviceFrames = 0
 
-    mutating func add(glare: Bool, device: Bool) {
+    mutating func add(glare: Bool, sheen: Bool = false, device: Bool) {
         if glare { glareFrames += 1 }
+        if sheen { sheenFrames += 1 }
         if device { deviceFrames += 1 }
     }
     var denied: String? {
-        deviceFrames >= Self.framesNeeded ? "device" : glareFrames >= Self.framesNeeded ? "glare" : nil
+        deviceFrames >= Self.framesNeeded ? "device" : glareFrames >= Self.framesNeeded ? "glare"
+            : sheenFrames >= Self.framesNeeded ? "sheen" : nil
+    }
+
+    /// Sampled rows and columns of the aligned crop: lower forehead, cheeks, nose and mouth, not the eye band.
+    static let sampledRows = Array(16..<38) + Array(64..<100), sampledColumns = 16..<96
+
+    /// A reflection on glass that never clips to white: a screen or window seen in the glass in front of a photo
+    /// adds its own (neutral to blue) light, pulling pixels away from the skin's warm chroma and above the local
+    /// brightness. Measured against this face's median skin colour, so skin tone and white balance do not matter.
+    /// Returns the largest such region (4-px cells at least 35 % sheen, 4-connected) as a share of the sampled face.
+    static func sheen(_ tensor: [Float]) -> Double {
+        let side = 112, plane = side*side
+        guard tensor.count == 3*plane else { return 0 }
+        var luma = [Double](repeating: 0, count: plane), cb = luma, cr = luma
+        for i in 0..<plane {
+            let r = (Double(tensor[i]) + 1)*127.5, g = (Double(tensor[plane + i]) + 1)*127.5, b = (Double(tensor[2*plane + i]) + 1)*127.5
+            luma[i] = 0.299*r + 0.587*g + 0.114*b
+            cb[i] = -0.168736*r - 0.331264*g + 0.5*b
+            cr[i] = 0.5*r - 0.418688*g - 0.081312*b
+        }
+        let sampled = sampledRows.flatMap { row in sampledColumns.map { row*side + $0 } }
+        // Skin reference: medians over sampled pixels that are not clipped glare.
+        let skin = sampled.filter { !(luma[$0] >= 235 && abs(cb[$0]) <= 10 && abs(cr[$0]) <= 10) }
+        guard skin.count >= 200 else { return 0 }
+        let skinLuma = FaceMath.median(skin.map { luma[$0] }), skinCb = FaceMath.median(skin.map { cb[$0] })
+        let skinCr = FaceMath.median(skin.map { cr[$0] }), chroma2 = skinCb*skinCb + skinCr*skinCr
+        guard chroma2 >= 36 else { return 0 } // no measurable skin hue (grey feed): abstain
+        // Local mean luma over a 21×21 window (summed-area table).
+        let stride = side + 1, radius = 10
+        var integral = [Double](repeating: 0, count: stride*stride)
+        for y in 0..<side {
+            var row = 0.0
+            for x in 0..<side { row += luma[y*side + x]; integral[(y + 1)*stride + x + 1] = integral[y*stride + x + 1] + row }
+        }
+        func localMean(_ i: Int) -> Double {
+            let y = i/side, x = i%side
+            let top = max(0, y - radius), bottom = min(side, y + radius + 1), left = max(0, x - radius), right = min(side, x + radius + 1)
+            let sum = integral[bottom*stride + right] - integral[top*stride + right] - integral[bottom*stride + left] + integral[top*stride + left]
+            return sum/Double((bottom - top)*(right - left))
+        }
+        let cell = 4, cells = side/cell
+        var facePixels = [Int](repeating: 0, count: cells*cells), sheenPixels = facePixels
+        for i in sampled {
+            let c = (i/side/cell)*cells + (i%side)/cell
+            facePixels[c] += 1
+            let warmth = (cb[i]*skinCb + cr[i]*skinCr)/chroma2
+            if luma[i] >= 0.7*skinLuma, luma[i] - localMean(i) >= 8, warmth <= 0.4, !(luma[i] >= 235 && abs(cb[i]) <= 10 && abs(cr[i]) <= 10) {
+                sheenPixels[c] += 1
+            }
+        }
+        let active = (0..<(cells*cells)).map { facePixels[$0] > 0 && Double(sheenPixels[$0]) >= 0.35*Double(facePixels[$0]) }
+        var seen = [Bool](repeating: false, count: cells*cells), largest = 0
+        for start in active.indices where active[start] && !seen[start] {
+            var stack = [start], size = 0
+            seen[start] = true
+            while let c = stack.popLast() {
+                size += sheenPixels[c]
+                let cy = c/cells, cx = c%cells
+                for (ny, nx) in [(cy - 1, cx), (cy + 1, cx), (cy, cx - 1), (cy, cx + 1)] where ny >= 0 && nx >= 0 && ny < cells && nx < cells {
+                    let n = ny*cells + nx
+                    if active[n] && !seen[n] { seen[n] = true; stack.append(n) }
+                }
+            }
+            largest = max(largest, size)
+        }
+        return Double(largest)/Double(sampled.count)
     }
 
     /// Screen glare on the aligned 112×112 crop (planar RGB in [−1, 1]). Samples the lower forehead and the
@@ -220,7 +420,7 @@ struct SpoofCues: Sendable {
     static func glare(_ tensor: [Float]) -> Bool {
         let side = 112, plane = side*side
         guard tensor.count == 3*plane else { return false }
-        let rows = Array(16..<38) + Array(64..<100), columns = 16..<96
+        let rows = sampledRows, columns = sampledColumns
         var mask = [Bool](repeating: false, count: plane), count = 0
         for row in rows {
             for column in columns {
@@ -310,7 +510,7 @@ struct CameraOutcome: Sendable {
     var coverage = 0.0, missingSectors = Enrollment.sectors
     var decision: Decision = .unavailable
     var best: Float?
-    var hits = 0, scored = 0, blink = false, headTurned = false
+    var hits = 0, scored = 0, blink = false, headTurned = false, depth = ""
     var denied: String?
     var rejected: [String: Int] = [:]
 }
@@ -362,10 +562,7 @@ final class FaceCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
             enrollment = Enrollment(); policy = MatchPolicy(); rejected = [:]; lastFrame = 0
             if model == nil, let url = modelURL() { model = try? FaceModel(url: url) }
             guard model != nil else { finish("model_unavailable"); return }
-            // Prefer the Mac's own camera over Continuity Camera or external ones.
-            let builtIn = AVCaptureDevice.DiscoverySession(deviceTypes: [.builtInWideAngleCamera], mediaType: .video,
-                                                           position: .unspecified).devices.first
-            guard let device = builtIn ?? AVCaptureDevice.default(for: .video),
+            guard let device = Self.camera(),
                   let input = try? AVCaptureDeviceInput(device: device) else { finish("camera_unavailable"); return }
             let session = AVCaptureSession(), output = AVCaptureVideoDataOutput()
             session.beginConfiguration()
@@ -403,6 +600,7 @@ final class FaceCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
             outcome.decision = policy.decision(cancelled: reason != "match" && reason != "deadline")
             outcome.best = policy.best; outcome.hits = policy.hits; outcome.scored = policy.scored
             outcome.blink = policy.liveness.blink; outcome.headTurned = policy.liveness.headTurned
+            outcome.depth = policy.liveness.summary
             outcome.denied = policy.spoof.denied
         }
         let callback = finished
@@ -419,7 +617,8 @@ final class FaceCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
     }
 
     private struct Candidate {
-        var face: VNFaceObservation; var points: [FacePoint]; var vector: [Float]; var eye: Double?; var glare = false
+        var face: VNFaceObservation; var points: [FacePoint]; var vector: [Float]; var eye: Double?; var glare = false; var sheen = false
+        var shape: FaceShape?
     }
 
     private func process(_ pixel: CVPixelBuffer) {
@@ -436,7 +635,7 @@ final class FaceCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
             reject("vision_failed"); return
         }
         // The face nearest the centre first (owner choice), larger faces breaking ties.
-        let faces = (request.results ?? []).sorted { key($0) < key($1) }
+        let faces = (request.results ?? []).sorted { Self.key($0) < Self.key($1) }
         guard !faces.isEmpty else { reject("no_face"); return }
         var candidates: [Candidate] = [], reasons: [String] = []
         CVPixelBufferLockBaseAddress(pixel, .readOnly)
@@ -445,15 +644,16 @@ final class FaceCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
         let rowBytes = CVPixelBufferGetBytesPerRow(pixel)
         let buffer = UnsafeRawBufferPointer(start: base, count: rowBytes*height)
         for face in faces.prefix(1) { // the face nearest the centre (owner choice)
-            guard face.boundingBox.width*Double(width) >= Self.minimumFacePixels else { reasons.append("too_small"); continue }
-            guard let points = Self.points(face, width: width, height: height),
-                  let transform = FaceMath.fit(points) else { reasons.append("landmarks"); continue }
-            let aligned = FaceMath.crop(bgra: buffer, width: width, height: height, rowBytes: rowBytes, transform: transform)
-            guard aligned.outside <= 0.3 else { reasons.append("out_of_frame"); continue }
-            guard (30...230).contains(aligned.meanLuma), aligned.lumaSD >= 8 else { reasons.append("lighting"); continue }
+            let points: [FacePoint], aligned: FaceMath.Aligned
+            switch Self.prepare(face, bgra: buffer, width: width, height: height, rowBytes: rowBytes) {
+            case .success(let prepared): (points, aligned) = prepared
+            case .failure(let rejection): reasons.append(rejection.reason); continue
+            }
             guard let vector = (try? model?.embed(aligned.tensor)) ?? nil else { reasons.append("model"); continue }
             candidates.append(.init(face: face, points: points, vector: vector, eye: Self.eyeOpenness(face, width: width, height: height),
-                                    glare: comparing && SpoofCues.glare(aligned.tensor)))
+                                    glare: comparing && SpoofCues.glare(aligned.tensor),
+                                    sheen: comparing && SpoofCues.sheen(aligned.tensor) >= SpoofCues.sheenBlob,
+                                    shape: comparing ? Self.shape(face, width: width, height: height, eyes: points) : nil))
         }
         if candidates.isEmpty { reject(reasons.first ?? "no_face", boxes: faces.map { box($0, matched: false) }); return }
         switch mode {
@@ -485,12 +685,12 @@ final class FaceCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
     private func compare(_ candidates: [Candidate], gallery: [[Float]], all: [VNFaceObservation], devices: [CGRect]) {
         let c = candidates[0], score = FaceMath.best(c.vector, gallery: gallery)
         _ = policy.add(score)
-        policy.spoof.add(glare: c.glare, device: SpoofCues.device(face: c.face.boundingBox, rectangles: devices))
+        policy.spoof.add(glare: c.glare, sheen: c.sheen, device: SpoofCues.device(face: c.face.boundingBox, rectangles: devices))
         if let denied = policy.spoof.denied {
             send(.init(message: tr("This looks like a photo or a screen."), boxes: all.map { box($0, matched: false) }, score: score))
             finish("spoof_\(denied)"); return
         }
-        if score >= MatchPolicy.threshold { policy.liveness.add(eye: c.eye, h: FaceMath.pose(c.points).h) }
+        if score >= MatchPolicy.threshold { policy.liveness.add(eye: c.eye, h: FaceMath.pose(c.points).h, shape: c.shape) }
         let message = !policy.matched ? (score >= MatchPolicy.threshold ? trf("Match (%lld/%lld frames).", policy.hits, MatchPolicy.framesNeeded) : tr("No match yet."))
             : policy.liveness.live ? tr("Match, and signs of a live person.") : tr("Matched. Blink or turn your head a little.")
         let id = ObjectIdentifier(c.face)
@@ -522,7 +722,23 @@ final class FaceCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
                    covered: enrolling ? enrollment.covered : [], centerCount: enrollment.center.count))
     }
 
-    private func key(_ face: VNFaceObservation) -> Double {
+    struct Rejection: Error { var reason: String }
+
+    /// One face through the steps every scan shares: size, landmarks, alignment, framing and light. The LFW bench
+    /// (Bench.swift) calls this too, so it measures the same pipeline.
+    static func prepare(_ face: VNFaceObservation, bgra: UnsafeRawBufferPointer, width: Int, height: Int, rowBytes: Int)
+        -> Result<(points: [FacePoint], aligned: FaceMath.Aligned), Rejection> {
+        guard face.boundingBox.width*Double(width) >= minimumFacePixels else { return .failure(.init(reason: "too_small")) }
+        guard let points = Self.points(face, width: width, height: height),
+              let transform = FaceMath.fit(points) else { return .failure(.init(reason: "landmarks")) }
+        let aligned = FaceMath.crop(bgra: bgra, width: width, height: height, rowBytes: rowBytes, transform: transform)
+        guard aligned.outside <= 0.3 else { return .failure(.init(reason: "out_of_frame")) }
+        guard (30...230).contains(aligned.meanLuma), aligned.lumaSD >= 8 else { return .failure(.init(reason: "lighting")) }
+        return .success((points, aligned))
+    }
+
+    /// The face nearest the centre first (owner choice), larger faces breaking ties.
+    static func key(_ face: VNFaceObservation) -> Double {
         let b = face.boundingBox
         return hypot(b.midX - 0.5, b.midY - 0.5) - 0.25*b.width
     }
@@ -541,6 +757,31 @@ final class FaceCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
         case "lighting": tr("It needs more even light.")
         default: tr("This frame can’t be used yet.")
         }
+    }
+
+    /// The Mac's own camera; without one (Mac mini, lid closed), a USB camera or Continuity Camera. Never a virtual
+    /// camera (OBS, Camo and the like), which can play any video into the scan.
+    static func camera() -> AVCaptureDevice? {
+        let devices = AVCaptureDevice.DiscoverySession(deviceTypes: [.builtInWideAngleCamera, .external], mediaType: .video,
+                                                       position: .unspecified).devices
+        let usb = Int32(bitPattern: 0x7573_6220) // 'usb '
+        return devices.first { $0.deviceType == .builtInWideAngleCamera }
+            ?? devices.first { $0.transportType == usb || $0.isContinuityCamera }
+    }
+
+    /// The flat-vs-3D landmarks (see FaceShape); `eyes` are the five alignment points.
+    static func shape(_ face: VNFaceObservation, width: Int, height: Int, eyes: [FacePoint]) -> FaceShape? {
+        guard let l = face.landmarks else { return nil }
+        let size = CGSize(width: width, height: height)
+        func pts(_ r: VNFaceLandmarkRegion2D?) -> [FacePoint] {
+            r?.pointsInImage(imageSize: size).map { FacePoint(x: Double($0.x), y: Double(height) - Double($0.y)) } ?? []
+        }
+        let eyePoints = pts(l.leftEye) + pts(l.rightEye)
+        let fit = eyePoints + pts(l.leftEyebrow) + pts(l.rightEyebrow) + pts(l.outerLips)
+        let probe = pts(l.nose) + pts(l.noseCrest) + pts(l.medianLine)
+        guard eyePoints.count >= 2, fit.count >= 6, probe.count >= 2 else { return nil }
+        return FaceShape(fit: fit, probe: probe, eyeCount: eyePoints.count,
+                         eyeDistance: hypot(eyes[1].x - eyes[0].x, eyes[1].y - eyes[0].y), yaw: face.yaw?.doubleValue)
     }
 
     /// Eye centres, nose tip and mouth corners in top-left pixel coordinates.

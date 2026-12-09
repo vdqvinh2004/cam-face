@@ -27,10 +27,16 @@ login password as key events sent to this session's `loginwindow`. Read [SECURIT
    fails, the keys the owner types for the password do not start another one. The scan time is set in **Settings → Unlock → Face
    scan time**: 5, 8, 12 (default), 20 or 30 s. The episode window is the scan time plus 3 s.
 4. **Match.** A match needs a score ≥ 0.45 on 3 frames, plus a liveness cue: a blink, or a head
-   turn that changes the nose/eye geometry. A match without that cue counts as `nomatch`. Two deny cues
-   end the scan as `nomatch` once either is seen on 3 frames: clipped glare in one clump on the cheeks or
-   lower forehead (the eye band is skipped, since glasses reflect the screen), and a rectangle that holds
-   the face and is 1.5–8 times its area (a phone or tablet held up).
+   turn that proves depth (after [Glance](https://github.com/jonnyoo/glance)'s flat-vs-3D cues): after at least
+   12° of Vision yaw, a homography fitted to the eyes, brows and lips must leave the nose well off that plane
+   compared with the eyes' own jitter, in one direction, and the nose offset must track the yaw (`depth=`,
+   `pose_frames=` in Activity). A photo or screen stays on its plane however it is tilted. A match without that cue counts as `nomatch`. Three deny cues
+   end the scan as `nomatch` once one is seen on 3 frames: clipped glare in one clump on the cheeks or
+   lower forehead (the eye band is skipped, since glasses reflect the screen); a tinted reflection that never
+   clips (Glance's sheen cue: one region of ≥ 2.24 % of the sampled face that is cooler than this face's own
+   skin tone and brighter than its surroundings); and a rectangle that holds the face and is 1.5–8 times its
+   area (a phone or tablet held up). The scan uses the Mac's own camera, or else a USB camera or Continuity
+   Camera, never a virtual camera.
 5. **Typing the password.** On a match, the app runs the episode preflight (same user, same audit
    session, still locked, within 15 s, single candidate). It then reads the password and posts
    Command-Right and Command-Delete (to empty the field; both are the same key on every layout), the
@@ -78,7 +84,10 @@ The interface follows the Cam Group design shared with CamLid through **CamKit**
 - Updates: CamKit's GitHub release updater, as in CamLid. It reads public releases of
   `vdqvinh2004/cam-face`, downloads `CamFace-<version>-macos-arm64.zip`, checks its SHA-256, the signature
   (pinned leaf certificate), bundle ID and version, then swaps the app after it quits. Installing waits while
-  the camera is scanning or enrolling. Until that repository has a release, the check reports "No published
+  the camera is scanning or enrolling. The daily check is on by default in cam-face (CamKit's default is off);
+  a release it finds puts a dot on the menu bar icon and *Update to x.y.z…* at the top of the menu, which opens
+  Settings → Updates. With the icon hidden there is no other notice: opening cam-face again goes to
+  Settings → Updates while an update waits. Nothing installs without the Update click. Until that repository has a release, the check reports "No published
   release was found".
 - Face model: `build.sh` bundles `model/` (downloaded by `model/fetch.sh`). A release build leaves it out and asks to download the model from the
   `model-1` release asset (or to choose the file), and installs it in
@@ -144,8 +153,10 @@ typing (including Command-A) was accepted at the Lock Screen.
 
 - No control round yet (covered camera, photo, another person); the failure and restart pauses and the
   lid-open (`wake`) trigger are untested on the device.
-- Thresholds (match 0.45, blink 0.65/0.85, head range 0.10) are uncalibrated, and no false-accept
-  rate has been measured. A video or a mask can pass.
+- The match threshold 0.45 is checked on LFW ([MODEL.md](model/MODEL.md#measured-on-lfw)): no stranger in the 6,000 standard
+  pairs reached it, and over 16.5 million pairs of different names only twins, sisters, label errors and one unclear pair
+  did. That is one photo against one, not a rate for your camera. The liveness thresholds (blink 0.65/0.85, turn 12°,
+  depth 0.25, pose r 0.6; Glance's seeds) are uncalibrated. A video or a mask can pass.
 - Not verified on the device yet: typing through `loginwindow` (`postToPid`), which replaced HID typing
   on 2026-12-08. Swift copies of the password are not zeroized.
 - The spoof cues (screen glare, a phone or tablet outline: 3 frames each) are first estimates and
