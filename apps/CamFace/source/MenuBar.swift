@@ -111,6 +111,8 @@ import SwiftUI
     private func item(_ title: String, _ action: Selector, key: String = "", target: AnyObject? = nil) -> NSMenuItem {
         let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
         item.target = target ?? self
+        // macOS adds a symbol on its own to some items (a gear on Settings…); the owner wants the list text-only.
+        if #available(macOS 27, *) { item.preferredImageVisibility = .hidden }
         return item
     }
 
