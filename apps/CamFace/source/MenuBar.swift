@@ -2,28 +2,16 @@ import AppKit
 import CamKit
 import SwiftUI
 
-// cam-face lives in the menu bar, like CamLid (Cam Design System): no Dock icon. Left-click shows the dashboard,
-// right-click or Control-click shows the menu, and Settings is a native preference window with a toolbar.
+// cam-face lives in the menu bar (Cam Design System): no Dock icon. Any click on its icon opens one short menu
+// (Settings, Activity, Check for Updates, About, Quit); Settings is a native preference window with a toolbar.
 // Face unlock works only while the app runs; Launch at login keeps it running after a restart.
 
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
     private let model = AppModel()
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-    private let popover = NSPopover()
     private var settings: CamSettingsWindow?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        if let button = statusItem.button {
-            button.target = self
-            button.action = #selector(statusItemClicked(_:))
-            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
-        }
-        popover.behavior = .transient
-        let dashboard = NSHostingController(rootView: DashboardView(model: model, updates: model.updates) { [weak self] in
-            self?.showSettings($0)
-        })
-        dashboard.sizingOptions = .preferredContentSize
-        popover.contentViewController = dashboard
         model.showSettings = { [weak self] in self?.showSettings($0) }
         observe()
         // First launch, or setup not finished: show where to start. A login launch after setup shows nothing.
@@ -59,50 +47,21 @@ import SwiftUI
         button.toolTip = label
         button.setAccessibilityLabel(label)
         statusItem.isVisible = model.showInMenuBar
-        if !model.showInMenuBar { popover.performClose(nil) }
         _ = model.language   // menus and Settings labels follow a language change
+        statusItem.menu = statusMenu()   // left and right click both open it
         NSApp.mainMenu = applicationMenu()
         settings?.refreshLabels()
     }
 
-    @objc private func statusItemClicked(_ sender: NSStatusBarButton) {
-        let event = NSApp.currentEvent
-        if event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true {
-            let wasShown = popover.isShown
-            popover.performClose(nil)
-            // Closing the dashboard hands focus back to another app, and that switch would close a menu opened at
-            // once (CamLid, 2026-12-04), so the menu waits a moment.
-            DispatchQueue.main.asyncAfter(deadline: .now() + (wasShown ? 0.3 : 0)) { [weak self] in
-                MainActor.assumeIsolated { self?.popUpStatusMenu() }
-            }
-        } else if popover.isShown {
-            popover.performClose(nil)
-        } else {
-            model.refresh()
-            bringToFront()   // the dashboard takes keyboard focus only while cam-face is active
-            popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
-            popover.contentViewController?.view.window?.makeKey()
-        }
-    }
-
-    private func popUpStatusMenu() {
-        guard let button = statusItem.button else { return }
+    private func statusMenu() -> NSMenu {
         let menu = NSMenu()
-        let unlock = item(tr("Unlock with Your Face"), #selector(toggleUnlock))
-        unlock.state = model.enabled ? .on : .off
-        unlock.isEnabled = model.setupComplete
-        menu.addItem(unlock)
-        let lock = item(tr("Lock Screen to Try"), #selector(lockNow))
-        lock.isEnabled = model.ready && model.limits.paused == nil
-        menu.addItem(lock)
-        menu.addItem(.separator())
         menu.addItem(item(tr("Settings…"), #selector(openSettings), key: ","))
         menu.addItem(item(tr("Activity…"), #selector(openActivity)))
         menu.addItem(item(tr("Check for Updates…"), #selector(checkForUpdates)))
         menu.addItem(item(tr("About cam-face"), #selector(about)))
         menu.addItem(.separator())
         menu.addItem(item(tr("Quit cam-face"), #selector(NSApplication.terminate(_:)), key: "q", target: NSApp))
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.maxY + 4), in: button)
+        return menu
     }
 
     // MARK: Menus
@@ -141,8 +100,6 @@ import SwiftUI
         return root
     }
 
-    @objc private func toggleUnlock() { model.enabled.toggle() }
-    @objc private func lockNow() { model.lockNow() }
     @objc private func openSettings() { showSettings(nil) }
     @objc private func openActivity() { showSettings(.activity) }
     @objc private func checkForUpdates() {
@@ -157,7 +114,6 @@ import SwiftUI
 
     /// Shows Settings at `pane`, or at the last pane shown. The window is CamKit's, the same as every Cam app's.
     func showSettings(_ pane: SettingsPane?) {
-        popover.performClose(nil)
         let settings = self.settings ?? makeSettings()
         if let pane { settings.select(pane.rawValue) }
         bringToFront()

@@ -6,13 +6,14 @@ use it.
 ## What it does not protect against
 
 - **It is not Face ID.** It uses an ordinary camera image: no depth or infrared sensor, no Secure Enclave
-  matching. A match needs the same face on 3 frames plus a blink or a small head turn. That stops a still
-  photo, but **a video of you or a good mask can pass.** No false-accept rate has been measured, and the
+  matching. A match needs the same face on 3 frames plus a blink or a small head turn, and glare on the face
+  or a phone or tablet outline around it fails the scan. That stops a still photo and an obvious screen held
+  up, but **a video of you (for example on a screen too close to show its edges) or a good mask can pass.** No false-accept rate has been measured, and the
   thresholds are not calibrated on many people. Someone who looks like you may pass.
-- **The password is typed with keyboard events**, which go to whatever has keyboard focus. Before each key,
-  cam-face checks that the same session is still locked and that Secure Input is on (the Lock Screen turns it
-  on while its password field has focus). That narrows the window to about one key, but does not close it, and
-  Secure Input is a system-wide flag that any app can turn on.
+- **The password is typed as synthetic key events.** They are sent to this session's `loginwindow` (the Lock
+  Screen) rather than to whatever has keyboard focus, so a key that arrives after the Mac unlocks has no text
+  field to land in. Before each key, cam-face checks that the same session is still locked. macOS has no API
+  that binds the events to one lock or one session; the lock checks use undocumented session flags.
 - The password and the face samples sit in your login Keychain, so anyone who can unlock that Keychain can read
   them. Copies of the password in memory are not zeroized.
 - The Lock Screen badge and the lock checks use undocumented macOS interfaces, which may change.

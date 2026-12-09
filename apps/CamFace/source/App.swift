@@ -395,17 +395,17 @@ import SwiftUI
             policy.submissionTimedOut(episode: id)
             record("PASSWORD_UNAVAILABLE id=\(id) status=\(status)"); return
         }
-        let (outcome, nudged) = KeyDelivery.type(secret) { KeyDelivery.lockScreenCheck(reference) }
+        let (outcome, fieldReady) = KeyDelivery.type(secret) { KeyDelivery.lockScreenCheck(reference) }
         if case .refused(_, let at) = outcome {
             // Stopped before Return. Pause only if part of the password may sit in the field.
             policy.submissionTimedOut(episode: id)
             let stillLocked = SessionSnapshot.current()?.locked == true
-            let pause = stillLocked && at > 0
+            let pause = stillLocked && at > KeyDelivery.clearing
             if pause { updateGuard { $0.submissionFailed() } }
-            record("DELIVERY_ABORTED id=\(id) \(outcome.log) nudged=\(nudged) still_locked=\(stillLocked)" + (pause ? " paused=submission_failed" : ""))
+            record("DELIVERY_ABORTED id=\(id) \(outcome.log) field_ready=\(fieldReady) still_locked=\(stillLocked)" + (pause ? " paused=submission_failed" : ""))
             sync(); return
         }
-        record("SUBMITTED id=\(id) keys_checked=each nudged=\(nudged)")
+        record("SUBMITTED id=\(id) keys_checked=each to=loginwindow field_ready=\(fieldReady)")
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(8))
             policy.submissionTimedOut(episode: id)
@@ -467,7 +467,7 @@ import SwiftUI
     // MARK: Log (events, counts and scores only: no images, vectors or secrets)
 
     private static func summary(_ o: CameraOutcome) -> String {
-        "result=\(o.decision.rawValue) reason=\(o.reason) hits=\(o.hits)/\(o.scored) best=\(o.best.map { String(format: "%.2f", $0) } ?? "-") blink=\(o.blink) head=\(o.headTurned) rejected=\(counts(o.rejected))"
+        "result=\(o.decision.rawValue) reason=\(o.reason) hits=\(o.hits)/\(o.scored) best=\(o.best.map { String(format: "%.2f", $0) } ?? "-") blink=\(o.blink) head=\(o.headTurned) denied=\(o.denied ?? "-") rejected=\(counts(o.rejected))"
     }
     private static func counts(_ c: [String: Int]) -> String {
         c.sorted { $0.value > $1.value }.map { "\($0.key):\($0.value)" }.joined(separator: ",")
@@ -584,6 +584,31 @@ enum SelfTest {
         check(q.decision(cancelled: false) == .nomatch && q.decision(cancelled: true) == .unavailable, "policy-nomatch")
         var r = MatchPolicy(); _ = r.add(0.9)
         check(r.decision(cancelled: false) == .unavailable, "policy-too-few")
+
+        // Spoof cues: either on 3 frames fails the scan, even after a live match.
+        var spoofed = p
+        spoofed.spoof.add(glare: true, device: false); spoofed.spoof.add(glare: true, device: false)
+        check(spoofed.accepted && spoofed.spoof.denied == nil, "spoof-needs-three-frames")
+        spoofed.spoof.add(glare: true, device: false)
+        check(!spoofed.accepted && spoofed.spoof.denied == "glare" && spoofed.decision(cancelled: true) == .nomatch, "spoof-glare-denies")
+        var held = SpoofCues()
+        for _ in 0..<3 { held.add(glare: false, device: true) }
+        check(held.denied == "device", "spoof-device-denies")
+        let face = CGRect(x: 0.4, y: 0.4, width: 0.2, height: 0.25)
+        check(SpoofCues.device(face: face, rectangles: [CGRect(x: 0.3, y: 0.25, width: 0.4, height: 0.55)]), "spoof-phone-around-face")
+        check(!SpoofCues.device(face: face, rectangles: [CGRect(x: 0, y: 0, width: 1, height: 1)]), "spoof-ignores-room-sized-rectangle")
+        check(!SpoofCues.device(face: face, rectangles: [CGRect(x: 0.55, y: 0.1, width: 0.4, height: 0.5)]), "spoof-ignores-rectangle-beside-face")
+        check(!SpoofCues.device(face: face, rectangles: []), "spoof-no-rectangle")
+        // Glare: one clipped sheet on the cheek fires; scattered specks and glasses glare in the eye band do not.
+        func crop(_ white: (Int, Int) -> Bool) -> [Float] {
+            var t = [Float](repeating: 0.2, count: 3*112*112)
+            for row in 0..<112 { for column in 0..<112 where white(row, column) { for c in 0..<3 { t[c*112*112 + row*112 + column] = 1 } } }
+            return t
+        }
+        check(SpoofCues.glare(crop { (66..<86).contains($0) && (20..<50).contains($1) }), "glare-sheet")
+        check(!SpoofCues.glare(crop { $0 % 5 < 2 && $1 % 5 < 2 }), "glare-scattered-shine")
+        check(!SpoofCues.glare(crop { row, _ in (40..<62).contains(row) }), "glare-ignores-eye-band")
+        check(!SpoofCues.glare(crop { _, _ in false }), "glare-none")
         check(FaceMath.best(vector(0), gallery: [vector(1), vector(0, noise: 0.1)]) > 0.99, "gallery-best")
 
         // Episode policy
@@ -616,41 +641,35 @@ enum SelfTest {
         check(ep.state == .unavailable && !ep.active && !ep.recognized(true, episode: 1, now: 1), "episode-unavailable")
 
         // Delivery stops at the first refused check: nothing after it, and never Return.
-        let keys = KeyDelivery.keys("ab")
-        check(keys.count == 4 && keys[0].command && keys[1].unit == 97 && keys[3].code == 36, "delivery-keys")
+        let keys = KeyDelivery.keys("aé😀")
+        check(keys.count == 6 && keys[0].command && keys[0].code == 124 && keys[1].command && keys[1].code == 51
+              && keys[2].text == [97] && keys[3].text == [0xE9] && keys[4].text.count == 2 && !keys[4].command
+              && keys[5].code == 36 && keys[5].text.isEmpty, "delivery-keys-clear-then-password")
         var pressed: [KeyDelivery.Key] = [], checks = 0
-        let stopped = KeyDelivery.deliver(keys, allowed: { checks += 1; return checks == 3 ? "not_locked" : nil }) { pressed.append($0); return true }
-        check(stopped == .refused("not_locked", at: 2) && pressed == Array(keys.prefix(2)) && !pressed.contains { $0.code == 36 }, "delivery-stops-mid-password")
+        var stopped = KeyDelivery.deliver(keys, allowed: { checks += 1; return checks == 4 ? "not_locked" : nil }) { pressed.append($0); return true }
+        check(stopped.outcome == .refused("not_locked", at: 3) && pressed == Array(keys.prefix(3)) && !pressed.contains { $0.code == 36 }, "delivery-stops-mid-password")
         pressed = []
         var pauses = 0
-        check(KeyDelivery.deliver(keys, allowed: { "secure_input_off" }, pause: { pauses += 1 }) { pressed.append($0); return true }
-              == .refused("secure_input_off", at: 0) && pressed.isEmpty && pauses == KeyDelivery.secureInputWaits, "delivery-refused-before-first-key")
-        pressed = []; pauses = 0; checks = 0
-        check(KeyDelivery.deliver(keys, allowed: { checks += 1; return checks <= 3 ? "secure_input_off" : nil }, pause: { pauses += 1 }) {
-            pressed.append($0); return true } == .sent && pauses == 3 && pressed == keys, "delivery-waits-for-secure-input")
+        stopped = KeyDelivery.deliver(keys, allowed: { "owner_typing" }, pause: { pauses += 1 }) { pressed.append($0); return true }
+        check(stopped.outcome == .refused("owner_typing", at: 0) && pressed.isEmpty && pauses == KeyDelivery.typingWaits, "delivery-waits-while-owner-types")
+        pauses = 0
+        stopped = KeyDelivery.deliver(keys, allowed: { "not_locked" }, pause: { pauses += 1 }) { pressed.append($0); return true }
+        check(stopped.outcome == .refused("not_locked", at: 0) && pauses == 0 && pressed.isEmpty, "delivery-no-wait-when-unlocked")
+        // The field wait happens once, before the first password key, and never blocks typing.
+        var readyChecks = 0
+        stopped = KeyDelivery.deliver(keys, allowed: { nil }, ready: { readyChecks += 1; return readyChecks > 3 }, pause: { pauses += 1 }) {
+            pressed.append($0); return true }
+        check(stopped == (.sent, true) && pauses == 3 && pressed == keys, "delivery-waits-for-field")
         pressed = []; pauses = 0
-        check(KeyDelivery.deliver(keys, allowed: { "owner_typing" }, pause: { pauses += 1 }) { pressed.append($0); return true }
-              == .refused("owner_typing", at: 0) && pressed.isEmpty && pauses == KeyDelivery.secureInputWaits, "delivery-waits-while-owner-types")
-        pressed = []; pauses = 0
-        check(KeyDelivery.deliver(keys, allowed: { "not_locked" }, pause: { pauses += 1 }) { pressed.append($0); return true }
-              == .refused("not_locked", at: 0) && pauses == 0, "delivery-no-wait-when-unlocked")
+        stopped = KeyDelivery.deliver(keys, allowed: { nil }, ready: { false }, pause: { pauses += 1 }) { pressed.append($0); return true }
+        check(stopped == (.sent, false) && pauses == KeyDelivery.fieldWaits && pressed == keys, "delivery-types-without-field-ready")
         pressed = []; pauses = 0; checks = 0
-        check(KeyDelivery.deliver(keys, allowed: { checks += 1; return checks == 2 ? "secure_input_off" : nil }, pause: { pauses += 1 }) {
-            pressed.append($0); return true } == .refused("secure_input_off", at: 1) && pauses == 0, "delivery-no-wait-mid-password")
+        stopped = KeyDelivery.deliver(keys, allowed: { checks += 1; return checks > 4 ? "not_locked" : nil }, ready: { false }, pause: { pauses += 1 }) {
+            pressed.append($0); return true }
+        check(stopped.outcome == .refused("not_locked", at: 2) && pressed == Array(keys.prefix(2)), "delivery-field-wait-stops-on-unlock")
         pressed = []
-        check(KeyDelivery.deliver(keys, allowed: { nil }) { pressed.append($0); return true } == .sent && pressed == keys, "delivery-all-keys")
-        // Shift is tapped once, before the first key, only while Secure Input is off; never for the owner's typing.
-        var nudges = 0; checks = 0
-        _ = KeyDelivery.deliver(keys, allowed: { checks += 1; return checks <= 3 ? "secure_input_off" : nil }, pause: {},
-                                nudge: { nudges += 1 }) { _ in true }
-        check(nudges == 1, "delivery-taps-shift-once-for-secure-input")
-        nudges = 0
-        _ = KeyDelivery.deliver(keys, allowed: { "owner_typing" }, pause: {}, nudge: { nudges += 1 }) { _ in true }
-        _ = KeyDelivery.deliver(keys, allowed: { "not_locked" }, pause: {}, nudge: { nudges += 1 }) { _ in true }
-        checks = 0
-        _ = KeyDelivery.deliver(keys, allowed: { checks += 1; return checks == 2 ? "secure_input_off" : nil }, pause: {},
-                                nudge: { nudges += 1 }) { _ in true }
-        check(nudges == 0, "delivery-no-shift-otherwise")
+        check(KeyDelivery.deliver(keys, allowed: { nil }) { pressed.append($0); return true }.outcome == .sent && pressed == keys, "delivery-all-keys")
+        check(KeyDelivery.loginWindow() != nil, "delivery-loginwindow-found")
         check(KeyDelivery.lockScreenCheck(SessionSnapshot.current() ?? s) != nil, "delivery-refused-while-unlocked")
 
         check(!SecretStore.password.exists() && SecretStore.password.read().status == errSecNotAvailable, "vault-absent-outside-bundle")

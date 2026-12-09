@@ -20,14 +20,12 @@ unlocks an iPhone.
 
 [Download](#installation) · [Features](#features) · [Security](SECURITY.md) · [Privacy](#privacy) · [Build](#building-from-source)
 
-<img src="docs/assets/dashboard-dark.png" alt="cam-face dashboard in the menu bar: Ready, Face Unlock on, no failed matches, a 12-second scan time and 11 face samples" width="416">
-
 </div>
 
 > [!WARNING]
 > **Not Face ID. Read [SECURITY.md](SECURITY.md) before you install it.** An ordinary camera has no depth sensor:
-> a still photo is blocked at a basic level, but a video or a mask can get through. The password is typed with
-> keyboard events, which go to whatever has focus. Signed with the project's own certificate, not notarized by Apple,
+> a still photo and an obvious phone or tablet are blocked at a basic level, but a video or a mask can get through.
+> The password is typed as synthetic key events sent to the Lock Screen. Signed with the project's own certificate, not notarized by Apple,
 > tested on one Mac. Use it only on your own Mac.
 
 ## Why cam-face
@@ -41,14 +39,16 @@ Everything stays on the Mac.
 - **Face ID-style enrollment.** Look straight, then turn your head until the ring is complete. About 11 face samples
   are stored in your login Keychain; no images are kept.
 - **Unlock on wake.** Open the lid or wake the display and the scan starts by itself. After you lock the Mac yourself,
-  tap a key or move the mouse. A match needs your face in the centre on 3 frames, plus a blink or a small head turn.
+  tap a key or move the mouse. A match needs your face in the centre on 3 frames, plus a blink or a small head turn,
+  and no sign of a screen: glare on the face or a phone or tablet outline around it fails the scan.
   The scan time is yours to choose (5–30 s, 12 s by default).
-- **Careful typing.** Before every key, cam-face checks that the same session is still locked and that the Lock
-  Screen's password field has focus (Secure Input), and it waits while you are typing yourself.
+- **Careful typing.** Keys go only to the Lock Screen (macOS's `loginwindow`), never to whatever app has focus.
+  cam-face clears the password field first, checks before every key that the same session is still locked, and
+  waits while you are typing yourself.
 - **Safety pause** after 3 failed scans in a row, after a restart, or when the typed password did not unlock: face
   unlock waits until you unlock once with your password, like Touch ID.
-- **Menu bar dashboard.** The state, the unlock switch, failed matches and scan time at a glance. Right-click for the
-  menu. A small badge at the top of the Lock Screen says Scanning, Recognized or No match.
+- **Menu bar icon.** It shows the state (on, off, paused or setup needed); a click opens a short menu: Settings,
+  Activity, Check for Updates, About and Quit. A small badge at the top of the Lock Screen says Scanning, Recognized or No match.
 - **Runs in the background** with no Dock icon, and with no menu bar icon if you turn off **Show in menu bar**.
   **Launch at login** keeps face unlock ready after a restart.
 - **Updates from GitHub releases**, checked before they are installed (Settings › Updates).
@@ -74,7 +74,7 @@ Requires **macOS 15 or later on Apple silicon**, and a built-in or attached came
 4. Settings › Password: type your Mac password and click **Check and Save**.
 5. Turn on **Unlock with your face** and **Launch at login**, then click **Lock Screen to Try**.
 
-To stop face unlock, turn the switch off in the dashboard, or choose **Quit cam-face** in the menu or in
+To stop face unlock, turn off **Unlock with your face** in Settings › Unlock, or choose **Quit cam-face** in the menu or in
 Settings › General. Until cam-face runs again, only your password unlocks the Mac.
 
 ### Updating
@@ -119,7 +119,8 @@ cam-face has no third-party code dependencies besides the face model.
 
 - Not Face ID: no depth or infrared sensor, so a video or a mask can pass. Thresholds are not calibrated on many people,
   and no false-accept rate has been measured ([SECURITY.md](SECURITY.md)).
-- Keystrokes go to whatever has focus; the per-key check narrows that to about one key but does not close it.
+- The password is typed as synthetic key events. They go to the Lock Screen process only, but macOS has no API that
+  ties them to one lock or one session.
 - The Lock Screen badge and some lock checks use undocumented macOS interfaces, which may change.
 - Tested on one Mac. Not notarized: macOS asks you to approve the first launch.
 - Apple silicon only.
