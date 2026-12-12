@@ -15,6 +15,8 @@ enum BadgeState: Equatable, Sendable {
 struct LockScreenBadge: View {
     let state: BadgeState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
 
     private var symbol: String { state == .matched ? "checkmark.circle" : "faceid" }
     private var tint: Color {
@@ -44,8 +46,12 @@ struct LockScreenBadge: View {
                 .foregroundStyle(.white)
         }
         .frame(width: LockScreenHUD.size.width, height: LockScreenHUD.size.height)
-        // Solid backing: behind-window materials cannot sample the Lock Screen of another process.
-        .background(Color.black.opacity(0.45), in: .rect(cornerRadius: 20))
+        // Solid backing: behind-window materials cannot sample the Lock Screen of another process. Reduce Transparency
+        // makes it opaque and Increase Contrast outlines it (CamKit DESIGN.md, Apple standards).
+        .background(Color.black.opacity(reduceTransparency ? 1 : 0.45), in: .rect(cornerRadius: 20))
+        .overlay {
+            if contrast == .increased { RoundedRectangle(cornerRadius: 20).strokeBorder(Color.white.opacity(0.7), lineWidth: 1) }
+        }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: state)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("cam-face: \(label)")

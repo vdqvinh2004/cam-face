@@ -105,22 +105,6 @@ struct FaceIDRing: View {
 }
 
 
-// MARK: - Shared rows
-
-/// A setup step: done or not, in words and with a symbol (never by colour alone).
-struct StatusRow: View {
-    let title: String
-    let ok: Bool
-    var detail: String? = nil
-    var body: some View {
-        LabeledContent {
-            Text(detail ?? (ok ? tr("Done") : tr("Not done"))).foregroundStyle(.secondary)
-        } label: {
-            CamStatusLabel(title, systemImage: ok ? "checkmark.circle.fill" : "circle", tone: ok ? .success : .neutral, font: .body)
-        }
-    }
-}
-
 // MARK: - State in words
 
 extension AppModel {
@@ -173,13 +157,13 @@ struct UnlockPane: View {
             }
 
             Section(tr("Setup")) {
-                StatusRow(title: tr("Camera"), ok: model.cameraAllowed, detail: model.cameraAllowed ? tr("Allowed") : tr("Not allowed"))
+                CamStatusRow(tr("Camera"), done: model.cameraAllowed, detail: model.cameraAllowed ? tr("Allowed") : tr("Not allowed"))
                 if !model.cameraAllowed {
                     Button(model.camera == .notDetermined ? tr("Allow Camera") : tr("Open Camera Settings")) {
                         if model.camera == .notDetermined { model.requestCamera() } else { openPrivacy("Privacy_Camera") }
                     }
                 }
-                StatusRow(title: tr("Accessibility (typing the password)"), ok: model.trusted,
+                CamStatusRow(tr("Accessibility (typing the password)"), done: model.trusted,
                           detail: model.trusted ? tr("Allowed") : tr("Not allowed"))
                 if !model.trusted {
                     HStack {
@@ -189,11 +173,11 @@ struct UnlockPane: View {
                     Text(tr("After you turn on cam-face in System Settings › Privacy & Security › Accessibility, you may need to quit and reopen the app."))
                         .font(.callout).foregroundStyle(.secondary)
                 }
-                StatusRow(title: tr("Face model"), ok: model.modelReady, detail: model.modelReady ? tr("Installed") : tr("Not installed"))
-                StatusRow(title: tr("Face"), ok: model.enrolled,
+                CamStatusRow(tr("Face model"), done: model.modelReady, detail: model.modelReady ? tr("Installed") : tr("Not installed"))
+                CamStatusRow(tr("Face"), done: model.enrolled,
                           detail: model.enrolled ? trf("%lld samples", model.sampleCount) : tr("Not enrolled"))
-                StatusRow(title: tr("Login password"), ok: model.passwordSaved, detail: model.passwordSaved ? tr("Saved") : tr("Not saved"))
-                StatusRow(title: tr("Launch at login"), ok: model.loginItem == .enabled,
+                CamStatusRow(tr("Login password"), done: model.passwordSaved, detail: model.passwordSaved ? tr("Saved") : tr("Not saved"))
+                CamStatusRow(tr("Launch at login"), done: model.loginItem == .enabled,
                           detail: model.loginItem == .enabled ? tr("On") : tr("Off"))
                 if !model.modelReady || !model.enrolled {
                     Button(tr("Set Up Face…")) { model.showSettings(.face) }
@@ -251,7 +235,7 @@ struct FacePane: View {
             }
 
             Section(tr("Face")) {
-                StatusRow(title: tr("Face samples"), ok: model.enrolled,
+                CamStatusRow(tr("Face samples"), done: model.enrolled,
                           detail: model.enrolled ? trf("%lld samples in the Keychain", model.sampleCount) : tr("Not enrolled"))
                 if let session = model.session, model.activity != .unlocking {
                     if model.activity == .enrolling {
@@ -259,7 +243,7 @@ struct FacePane: View {
                             .frame(maxWidth: .infinity)
                     } else {
                         PreviewView(session: session, boxes: model.boxes, imageSize: model.imageSize)
-                            .frame(minHeight: 240).clipShape(.rect(cornerRadius: 8))
+                            .frame(minHeight: 240).clipShape(.rect(cornerRadius: CamNoticeCard.cornerRadius)) // a CamKit card's corners
                             .accessibilityLabel(tr("Camera preview"))
                     }
                 }
@@ -299,7 +283,7 @@ struct PasswordPane: View {
     var body: some View {
         CamSettingsPane {
             Section {
-                StatusRow(title: trf("Password of %@", NSUserName()), ok: model.passwordSaved,
+                CamStatusRow(trf("Password of %@", NSUserName()), done: model.passwordSaved,
                           detail: model.passwordSaved ? tr("Saved in the Keychain") : tr("Not saved"))
                 HStack {
                     SecureField(tr("Mac login password"), text: $password, prompt: Text(tr("Enter password")))

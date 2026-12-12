@@ -251,16 +251,6 @@
         }
       }
     },
-    "Done": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đã xong"
-          }
-        }
-      }
-    },
     "Download": {
       "localizations": {
         "vi": {
@@ -677,16 +667,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Chưa cho phép"
-          }
-        }
-      }
-    },
-    "Not done": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chưa xong"
           }
         }
       }
