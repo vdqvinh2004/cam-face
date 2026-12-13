@@ -388,14 +388,14 @@ struct GeneralSettings: View {
             CamAppSection(language: $model.language,
                           launchAtLogin: Binding(get: { model.loginItem == .enabled }, set: { model.setLoginItem($0) }),
                           launchHelp: tr("Open cam-face at login so face unlock is ready after a restart"),
-                          showInMenuBar: ("cam-face", $model.showInMenuBar)) {
+                          showInMenuBar: CamMenuBarChoice(
+                              appName: "cam-face", shown: $model.showInMenuBar,
+                              quitNote: tr("cam-face runs in the background. Closing this window keeps face unlock working. After you quit, only your password unlocks the Mac until you open cam-face again."),
+                              quit: { NSApp.terminate(nil) })) {
                 if model.loginItem == .requiresApproval {
                     Text(tr("Allow cam-face in System Settings › General › Login Items.")).font(.caption).foregroundStyle(.secondary)
                 }
             }
-            CamQuitSection(appName: "cam-face",
-                           note: tr("cam-face runs in the background. Closing this window keeps face unlock working. After you quit, only your password unlocks the Mac until you open cam-face again."),
-                           quit: { NSApp.terminate(nil) })
         }
     }
 }

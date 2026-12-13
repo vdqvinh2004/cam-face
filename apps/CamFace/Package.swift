@@ -5,7 +5,7 @@ let package = Package(
     name: "CamFace",
     defaultLocalization: "en",
     platforms: [.macOS(.v15)],
-    dependencies: [.package(url: "https://github.com/vdqvinh2004/cam-kit", exact: "0.4.0")],
+    dependencies: [.package(url: "https://github.com/vdqvinh2004/cam-kit", exact: "0.5.0")],
     targets: [
         .executableTarget(
             name: "CamFace",
