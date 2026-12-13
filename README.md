@@ -68,9 +68,10 @@ Requires **macOS 15 or later on Apple silicon**, and a built-in or attached came
 
 1. Open `/Applications/CamFace.app`; its icon appears in the menu bar and Settings › Unlock shows the setup list.
 2. Allow the **camera** and **Accessibility** (Accessibility lets cam-face type the password).
-3. Settings › Face: cam-face downloads the face model (18 MB, the
+3. On first launch cam-face downloads the face model (18 MB, the
    [model-1](https://github.com/vdqvinh2004/cam-face/releases/tag/model-1) release) and checks it against pinned
-   hashes. Click **Enroll Face**, then **Test Recognition** and blink.
+   hashes; if that fails, click **Download** or **Choose File…** in Settings › Face. Then click **Enroll Face**, then
+   **Test Recognition** and blink.
 4. Settings › Password: type your Mac password and click **Check and Save**.
 5. Turn on **Unlock with your face** and **Launch at login**, then click **Lock Screen to Try**.
 

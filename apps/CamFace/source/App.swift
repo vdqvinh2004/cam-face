@@ -116,6 +116,9 @@ import SwiftUI
         locked = SessionSnapshot.current()?.locked ?? false
         record("APP_READY pid=\(getpid()) enabled=\(enabled) enrolled=\(enrolled) samples=\(sampleCount) password=\(passwordSaved) trusted=\(trusted) camera=\(cameraAllowed) paused=\(limits.paused?.rawValue ?? "no") lock_badge=\(hud.aboveLockScreen) password_access=\(passwordAccess)")
         ModelStore.adoptBundled()
+        // The model is not in the release zip: fetch it on the first launch (and the next one, if that failed).
+        modelReady = ModelStore.current() != nil
+        if !modelReady { downloadModel() }
         // After a restart the owner must unlock once with the password, like Touch ID.
         if let boot = bootTime() {
             if let previous = defaults.object(forKey: "boot") as? Int, abs(previous - boot) > 60 {
@@ -666,26 +669,27 @@ enum SelfTest {
         check(!SpoofCues.glare(crop { $0 % 5 < 2 && $1 % 5 < 2 }), "glare-scattered-shine")
         check(!SpoofCues.glare(crop { row, _ in (40..<62).contains(row) }), "glare-ignores-eye-band")
         check(!SpoofCues.glare(crop { _, _ in false }), "glare-none")
-        // Sheen: a cool, brighter reflected bar on warm skin fires; even cool light over the whole face, skin texture
-        // and a few small cool spots do not.
-        func skin(_ cool: (Int, Int) -> Bool, tint: (r: Float, g: Float, b: Float) = (200, 150, 120)) -> [Float] {
-            var t = [Float](repeating: 0, count: 3*112*112)
-            for row in 0..<112 {
-                for column in 0..<112 {
-                    let texture = Float((row*7 + column*13) % 9) - 4 // ±4 luma of skin texture
-                    let rgb: [Float] = cool(row, column) ? [175, 185, 205] : [tint.r + texture, tint.g + texture, tint.b + texture]
-                    for c in 0..<3 { t[c*112*112 + row*112 + column] = rgb[c]/127.5 - 1 }
+        var moired = SpoofCues()
+        for _ in 0..<3 { moired.add(glare: false, moire: 9, device: false) }
+        check(moired.denied == nil && moired.summary == "moire=9.0/9.0", "spoof-moire-logged-not-denied")
+        // Moiré: a fine screen grating on skin texture stands out of its ring; skin texture and a lighting gradient do not.
+        func moire(grating: Bool, face: CGRect = CGRect(x: 0.25, y: 0.25, width: 0.5, height: 0.5)) -> Double {
+            let side = 128
+            var bytes = [UInt8](repeating: 255, count: side*side*4)
+            var seed: UInt32 = 7
+            for y in 0..<side {
+                for x in 0..<side {
+                    seed = seed &* 1_664_525 &+ 1_013_904_223
+                    var v = 120 + Double(x)*0.3 + Double(seed >> 28) - 8 // gradient plus ±8 of texture
+                    if grating { v += 12*sin(2*Double.pi*(Double(x)*0.23 + Double(y)*0.17)) }
+                    for c in 0..<3 { bytes[(y*side + x)*4 + c] = UInt8(max(0, min(255, v))) }
                 }
             }
-            return t
+            return bytes.withUnsafeBytes { SpoofCues.moire(bgra: $0, width: side, height: side, rowBytes: side*4, face: face) }
         }
-        check(SpoofCues.sheen(skin { (70..<82).contains($0) && (20..<92).contains($1) }) >= SpoofCues.sheenBlob, "sheen-reflected-bar")
-        check(SpoofCues.sheen(skin({ _, _ in false }, tint: (150, 160, 190))) < SpoofCues.sheenBlob, "sheen-ignores-cool-lit-face")
-        check(SpoofCues.sheen(skin { _, _ in false }) < SpoofCues.sheenBlob, "sheen-ignores-skin")
-        check(SpoofCues.sheen(skin { $0 % 16 < 2 && $1 % 16 < 2 }) < SpoofCues.sheenBlob, "sheen-ignores-small-spots")
-        var sheened = SpoofCues()
-        for _ in 0..<3 { sheened.add(glare: false, sheen: 0.05, device: false) }
-        check(sheened.denied == nil && sheened.sheenSummary == "sheen=0.050/0.050", "spoof-sheen-logged-not-denied")
+        let skinMoire = moire(grating: false), screenMoire = moire(grating: true)
+        check(screenMoire > 3*skinMoire, "moire-grating-stands-out")
+        check(moire(grating: true, face: CGRect(x: 0.9, y: 0.4, width: 0.2, height: 0.2)) == 0, "moire-face-at-edge-is-zero")
         check(FaceMath.best(vector(0), gallery: [vector(1), vector(0, noise: 0.1)]) > 0.99, "gallery-best")
 
         // Episode policy

@@ -1,3 +1,4 @@
+import Accelerate
 import AVFoundation
 import CoreML
 import CoreVideo
@@ -341,90 +342,65 @@ struct SpoofCues: Sendable {
     /// Clipped near-white pixels (all channels ≥ 235, within 10 of each other) as a share of the sampled face,
     /// and the share of them in one clump: glass glare is one sheet, skin shine is small scattered spots.
     static let glareShare = 0.03, glareClump = 0.5
-    /// A tinted reflection (the sheen cue): the largest connected region of pixels cooler than this face's
-    /// own skin tone and brighter than their surroundings, as a share of the sampled face. The cue fires at 2.24 %.
-    /// Measured and logged only: at 2.24 % on this 112-px crop it denied the owner's real face on every scan (1.3.1,
-    /// 2026-12-09), so it does not deny until real faces and real screens have set a threshold.
-    static let sheenBlob = 0.0224
-    private(set) var glareFrames = 0, deviceFrames = 0, sheenValues: [Double] = []
+    private(set) var glareFrames = 0, deviceFrames = 0, moireValues: [Double] = []
 
-    mutating func add(glare: Bool, sheen: Double? = nil, device: Bool) {
+    /// `moire` is logged only (2026-12-11), until real faces and real screens set a threshold.
+    mutating func add(glare: Bool, moire: Double? = nil, device: Bool) {
         if glare { glareFrames += 1 }
-        if let sheen { sheenValues.append(sheen) }
+        if let moire { moireValues.append(moire) }
         if device { deviceFrames += 1 }
     }
     var denied: String? {
         deviceFrames >= Self.framesNeeded ? "device" : glareFrames >= Self.framesNeeded ? "glare" : nil
     }
-    /// Median and largest sheen share of the scan, for Activity.
-    var sheenSummary: String {
-        sheenValues.isEmpty ? "" : String(format: "sheen=%.3f/%.3f", FaceMath.median(sheenValues), sheenValues.max() ?? 0)
+    /// Median and largest moiré peak of the scan, for Activity.
+    var summary: String {
+        moireValues.isEmpty ? "" : String(format: "moire=%.1f/%.1f", FaceMath.median(moireValues), moireValues.max() ?? 0)
+    }
+
+    /// Screen moiré (Patel, Han, Jain): a screen's pixel grid beating against the camera's puts a few sharp peaks in
+    /// the spectrum of the face, where skin spreads its energy. Taken from a 64-px grey square at the face centre in
+    /// camera pixels (the aligned crop is resampled, which would blur it). Returns the strongest mid/high-frequency bin
+    /// over the median of its own frequency ring, so the natural fall-off of image energy does not count as a peak.
+    static func moire(bgra: UnsafeRawBufferPointer, width: Int, height: Int, rowBytes: Int, face: CGRect) -> Double {
+        let n = 64, log2n: vDSP_Length = 6
+        let x0 = Int(Double(face.midX)*Double(width)) - n/2, y0 = Int((1 - Double(face.midY))*Double(height)) - n/2
+        guard x0 >= 0, y0 >= 0, x0 + n <= width, y0 + n <= height, (y0 + n - 1)*rowBytes + (x0 + n)*4 <= bgra.count,
+              let setup = vDSP_create_fftsetup(log2n, FFTRadix(kFFTRadix2)) else { return 0 }
+        defer { vDSP_destroy_fftsetup(setup) }
+        var re = [Float](repeating: 0, count: n*n), im = re
+        for y in 0..<n {
+            for x in 0..<n {
+                let o = (y0 + y)*rowBytes + (x0 + x)*4
+                re[y*n + x] = 0.114*Float(bgra[o]) + 0.587*Float(bgra[o + 1]) + 0.299*Float(bgra[o + 2])
+            }
+        }
+        let mean = re.reduce(0, +)/Float(n*n)
+        let hann = (0..<n).map { Float(0.5 - 0.5*cos(2*Double.pi*Double($0)/Double(n - 1))) } // square edges are no grid
+        for y in 0..<n { for x in 0..<n { re[y*n + x] = (re[y*n + x] - mean)*hann[x]*hann[y] } }
+        re.withUnsafeMutableBufferPointer { r in
+            im.withUnsafeMutableBufferPointer { i in
+                var split = DSPSplitComplex(realp: r.baseAddress!, imagp: i.baseAddress!)
+                vDSP_fft2d_zip(setup, &split, 1, 0, log2n, log2n, FFTDirection(kFFTDirection_Forward))
+            }
+        }
+        var rings: [Int: [Double]] = [:]
+        for v in 0..<n {
+            for u in 0..<n {
+                let fu = u <= n/2 ? u : u - n, fv = v <= n/2 ? v : v - n, ring = Int(hypot(Double(fu), Double(fv)))
+                // Mid/high frequencies only, off the two axes (left there by lighting gradients and hair edges).
+                guard ring >= n/8, ring < n/2, abs(fu) > 1, abs(fv) > 1 else { continue }
+                rings[ring, default: []].append(hypot(Double(re[v*n + u]), Double(im[v*n + u])))
+            }
+        }
+        return rings.values.map { bins in
+            let median = FaceMath.median(bins)
+            return median > 0 ? (bins.max() ?? 0)/median : 0
+        }.max() ?? 0
     }
 
     /// Sampled rows and columns of the aligned crop: lower forehead, cheeks, nose and mouth, not the eye band.
     static let sampledRows = Array(16..<38) + Array(64..<100), sampledColumns = 16..<96
-
-    /// A reflection on glass that never clips to white: a screen or window seen in the glass in front of a photo
-    /// adds its own (neutral to blue) light, pulling pixels away from the skin's warm chroma and above the local
-    /// brightness. Measured against this face's median skin colour, so skin tone and white balance do not matter.
-    /// Returns the largest such region (4-px cells at least 35 % sheen, 4-connected) as a share of the sampled face.
-    static func sheen(_ tensor: [Float]) -> Double {
-        let side = 112, plane = side*side
-        guard tensor.count == 3*plane else { return 0 }
-        var luma = [Double](repeating: 0, count: plane), cb = luma, cr = luma
-        for i in 0..<plane {
-            let r = (Double(tensor[i]) + 1)*127.5, g = (Double(tensor[plane + i]) + 1)*127.5, b = (Double(tensor[2*plane + i]) + 1)*127.5
-            luma[i] = 0.299*r + 0.587*g + 0.114*b
-            cb[i] = -0.168736*r - 0.331264*g + 0.5*b
-            cr[i] = 0.5*r - 0.418688*g - 0.081312*b
-        }
-        let sampled = sampledRows.flatMap { row in sampledColumns.map { row*side + $0 } }
-        // Skin reference: medians over sampled pixels that are not clipped glare.
-        let skin = sampled.filter { !(luma[$0] >= 235 && abs(cb[$0]) <= 10 && abs(cr[$0]) <= 10) }
-        guard skin.count >= 200 else { return 0 }
-        let skinLuma = FaceMath.median(skin.map { luma[$0] }), skinCb = FaceMath.median(skin.map { cb[$0] })
-        let skinCr = FaceMath.median(skin.map { cr[$0] }), chroma2 = skinCb*skinCb + skinCr*skinCr
-        guard chroma2 >= 36 else { return 0 } // no measurable skin hue (grey feed): abstain
-        // Local mean luma over a 21×21 window (summed-area table).
-        let stride = side + 1, radius = 10
-        var integral = [Double](repeating: 0, count: stride*stride)
-        for y in 0..<side {
-            var row = 0.0
-            for x in 0..<side { row += luma[y*side + x]; integral[(y + 1)*stride + x + 1] = integral[y*stride + x + 1] + row }
-        }
-        func localMean(_ i: Int) -> Double {
-            let y = i/side, x = i%side
-            let top = max(0, y - radius), bottom = min(side, y + radius + 1), left = max(0, x - radius), right = min(side, x + radius + 1)
-            let sum = integral[bottom*stride + right] - integral[top*stride + right] - integral[bottom*stride + left] + integral[top*stride + left]
-            return sum/Double((bottom - top)*(right - left))
-        }
-        let cell = 4, cells = side/cell
-        var facePixels = [Int](repeating: 0, count: cells*cells), sheenPixels = facePixels
-        for i in sampled {
-            let c = (i/side/cell)*cells + (i%side)/cell
-            facePixels[c] += 1
-            let warmth = (cb[i]*skinCb + cr[i]*skinCr)/chroma2
-            if luma[i] >= 0.7*skinLuma, luma[i] - localMean(i) >= 8, warmth <= 0.4, !(luma[i] >= 235 && abs(cb[i]) <= 10 && abs(cr[i]) <= 10) {
-                sheenPixels[c] += 1
-            }
-        }
-        let active = (0..<(cells*cells)).map { facePixels[$0] > 0 && Double(sheenPixels[$0]) >= 0.35*Double(facePixels[$0]) }
-        var seen = [Bool](repeating: false, count: cells*cells), largest = 0
-        for start in active.indices where active[start] && !seen[start] {
-            var stack = [start], size = 0
-            seen[start] = true
-            while let c = stack.popLast() {
-                size += sheenPixels[c]
-                let cy = c/cells, cx = c%cells
-                for (ny, nx) in [(cy - 1, cx), (cy + 1, cx), (cy, cx - 1), (cy, cx + 1)] where ny >= 0 && nx >= 0 && ny < cells && nx < cells {
-                    let n = ny*cells + nx
-                    if active[n] && !seen[n] { seen[n] = true; stack.append(n) }
-                }
-            }
-            largest = max(largest, size)
-        }
-        return Double(largest)/Double(sampled.count)
-    }
 
     /// Screen glare on the aligned 112×112 crop (planar RGB in [−1, 1]). Samples the lower forehead and the
     /// cheeks, nose and mouth, skipping the eye band, where glasses reflect the Mac's own screen.
@@ -611,7 +587,7 @@ final class FaceCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
             outcome.decision = policy.decision(cancelled: reason != "match" && reason != "deadline")
             outcome.best = policy.best; outcome.hits = policy.hits; outcome.scored = policy.scored
             outcome.blink = policy.liveness.blink; outcome.headTurned = policy.liveness.headTurned
-            outcome.depth = [policy.liveness.summary, policy.spoof.sheenSummary].filter { !$0.isEmpty }.joined(separator: " ")
+            outcome.depth = [policy.liveness.summary, policy.spoof.summary].filter { !$0.isEmpty }.joined(separator: " ")
             outcome.denied = policy.spoof.denied
         }
         let callback = finished
@@ -628,7 +604,7 @@ final class FaceCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
     }
 
     private struct Candidate {
-        var face: VNFaceObservation; var points: [FacePoint]; var vector: [Float]; var eye: Double?; var glare = false; var sheen: Double?
+        var face: VNFaceObservation; var points: [FacePoint]; var vector: [Float]; var eye: Double?; var glare = false; var moire: Double?
         var shape: FaceShape?
     }
 
@@ -663,7 +639,8 @@ final class FaceCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
             guard let vector = (try? model?.embed(aligned.tensor)) ?? nil else { reasons.append("model"); continue }
             candidates.append(.init(face: face, points: points, vector: vector, eye: Self.eyeOpenness(face, width: width, height: height),
                                     glare: comparing && SpoofCues.glare(aligned.tensor),
-                                    sheen: comparing ? SpoofCues.sheen(aligned.tensor) : nil,
+                                    moire: comparing ? SpoofCues.moire(bgra: buffer, width: width, height: height, rowBytes: rowBytes,
+                                                                       face: face.boundingBox) : nil,
                                     shape: comparing ? Self.shape(face, width: width, height: height, eyes: points) : nil))
         }
         if candidates.isEmpty { reject(reasons.first ?? "no_face", boxes: faces.map { box($0, matched: false) }); return }
@@ -695,7 +672,7 @@ final class FaceCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
 
     private func compare(_ candidates: [Candidate], gallery: [[Float]], all: [VNFaceObservation], devices: [CGRect]) {
         let c = candidates[0], score = FaceMath.best(c.vector, gallery: gallery)
-        policy.spoof.add(glare: c.glare, sheen: c.sheen, device: SpoofCues.device(face: c.face.boundingBox, rectangles: devices))
+        policy.spoof.add(glare: c.glare, moire: c.moire, device: SpoofCues.device(face: c.face.boundingBox, rectangles: devices))
         if let denied = policy.spoof.denied {
             send(.init(message: tr("This looks like a photo or a screen."), boxes: all.map { box($0, matched: false) }, score: score))
             finish("spoof_\(denied)"); return

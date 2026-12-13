@@ -34,9 +34,9 @@ login password as key events sent to this session's `loginwindow`. Read [SECURIT
    switches to another face, liveness starts over (landmarks of two faces differ like depth). Two deny cues
    end the scan as `nomatch` once either is seen on 3 frames: clipped glare in one clump on the cheeks or
    lower forehead (the eye band is skipped, since glasses reflect the screen), and a rectangle that holds the
-   face and is 1.5–8 times its area (a phone or tablet held up). A third, the sheen cue (the largest region
-   cooler than this face's own skin tone and brighter than its surroundings), is only measured and logged
-   (`sheen=median/max` in Activity): at 2.24 % it denied the owner's real face on every scan in 1.3.1. The scan uses the Mac's own camera, or else a USB camera or Continuity
+   face and is 1.5–8 times its area (a phone or tablet held up). The sheen cue (a tinted reflection) was dropped in 1.4.2: real faces measured 0.06–0.11 and a phone
+   screen 0.03–0.05, so no threshold could tell them apart. A screen-moiré cue is only measured and logged (`moire=median/max`): the strongest bin of the face centre's spectrum over its frequency ring's median,
+   since a screen's pixel grid beating against the camera's leaves sharp peaks that skin does not. The scan uses the Mac's own camera, or else a USB camera or Continuity
    Camera, never a virtual camera.
 5. **Typing the password.** On a match, the app runs the episode preflight (same user, same audit
    session, still locked, within 15 s, single candidate). It then reads the password and posts
@@ -90,7 +90,7 @@ The interface follows the Cam Group design shared with CamLid through **CamKit**
   Settings → Updates. With the icon hidden there is no other notice: opening cam-face again goes to
   Settings → Updates while an update waits. Nothing installs without the Update click. Until that repository has a release, the check reports "No published
   release was found".
-- Face model: `build.sh` bundles `model/` (downloaded by `model/fetch.sh`). A release build leaves it out and asks to download the model from the
+- Face model: `build.sh` bundles `model/` (downloaded by `model/fetch.sh`). A release build leaves it out and downloads the model on launch while it is missing (or the owner clicks Download or chooses the file) from the
   `model-1` release asset (or to choose the file), and installs it in
   `~/Library/Application Support/cam-face/Model` only if every file matches the pinned hashes
   (`source/ModelStore.swift`).
