@@ -161,7 +161,8 @@ import SwiftUI
         passwordSaved = SecretStore.password.exists()
         if !modelReady { modelReady = ModelStore.current() != nil }
         updates.refreshSafety()
-        if enabled && !setupComplete { enabled = false; record("DISABLED reason=setup-incomplete") }
+        // Keep the owner's choice: `ready` already waits for setup, and an update once briefly failed a check and
+        // switched face unlock off for good (2026-12-11). Removing the face or password turns it off on purpose.
     }
 
     // MARK: Camera
