@@ -1,7 +1,6 @@
 import AVFoundation
 import AppKit
 import CamKit
-import ServiceManagement
 import SwiftUI
 
 // cam-face: unlocks the owner's own locked macOS session with the built-in camera (owner decision
@@ -30,7 +29,7 @@ import SwiftUI
     private(set) var passwordMessage: String?
     private(set) var trusted = KeyDelivery.trusted
     private(set) var camera = AVCaptureDevice.authorizationStatus(for: .video)
-    private(set) var loginItem = SMAppService.mainApp.status
+    let loginItem = CamLoginItem()
     private(set) var limits: UnlockGuard
     private(set) var episodeText = EpisodePolicy.State.idle.rawValue
     private(set) var locked = false
@@ -157,7 +156,7 @@ import SwiftUI
     func refresh() {
         trusted = KeyDelivery.trusted
         camera = AVCaptureDevice.authorizationStatus(for: .video)
-        loginItem = SMAppService.mainApp.status
+        loginItem.refresh()
         passwordSaved = SecretStore.password.exists()
         if !modelReady { modelReady = ModelStore.current() != nil }
         updates.refreshSafety()
@@ -271,11 +270,8 @@ import SwiftUI
     }
 
     func setLoginItem(_ on: Bool) {
-        do {
-            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
-        } catch { record("LOGIN_ITEM_FAILED \(error.localizedDescription)") }
-        loginItem = SMAppService.mainApp.status
-        if loginItem == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
+        loginItem.set(on)
+        if loginItem.state == .error { record("LOGIN_ITEM_FAILED") }
     }
 
     func lockNow() { lockScreenNow() }

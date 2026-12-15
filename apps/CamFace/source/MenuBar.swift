@@ -55,7 +55,7 @@ import SwiftUI
         let label = trf("cam-face: %@", status.title) + (update.map { ", " + trf("update %@ available", $0) } ?? "")
         let image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
         image?.isTemplate = true
-        button.image = update != nil ? image.map(Self.withDot) : image
+        button.image = update != nil ? image.map(CamMenus.withUpdateDot) : image
         button.appearsDisabled = model.setupComplete && !model.enabled
         button.toolTip = label
         button.setAccessibilityLabel(label)
@@ -72,77 +72,19 @@ import SwiftUI
         return snapshot.phase == .available ? snapshot.version : nil
     }
 
-    /// The symbol with a dot at its top right, cut out of the mark so it reads at menu bar size. Still a template.
-    private static func withDot(_ symbol: NSImage) -> NSImage {
-        let size = symbol.size
-        let image = NSImage(size: size, flipped: false) { rect in
-            symbol.draw(in: rect)
-            let d = size.width*0.30, gap = size.width*0.07
-            let dot = NSRect(x: size.width - d, y: size.height - d, width: d, height: d)
-            NSGraphicsContext.current?.compositingOperation = .clear
-            NSBezierPath(ovalIn: dot.insetBy(dx: -gap, dy: -gap)).fill()
-            NSGraphicsContext.current?.compositingOperation = .sourceOver
-            NSColor.black.setFill()
-            NSBezierPath(ovalIn: dot).fill()
-            return true
-        }
-        image.isTemplate = true
-        image.accessibilityDescription = symbol.accessibilityDescription
-        return image
+    private var menuActions: CamMenus.Actions {
+        CamMenus.Actions(target: self, settings: #selector(openSettings), checkForUpdates: #selector(checkForUpdates),
+                         about: #selector(about), openUpdates: #selector(openUpdates))
     }
 
+    /// Any click opens it: Settings…, Activity…, Check for Updates…, About, Quit (CamKit's order and words).
     private func statusMenu() -> NSMenu {
-        let menu = NSMenu()
-        if let version = availableUpdate {
-            menu.addItem(item(trf("Update to %@…", version), #selector(openUpdates)))
-            menu.addItem(.separator())
-        }
-        menu.addItem(item(tr("Settings…"), #selector(openSettings), key: ","))
-        menu.addItem(item(tr("Activity…"), #selector(openActivity)))
-        menu.addItem(item(tr("Check for Updates…"), #selector(checkForUpdates)))
-        menu.addItem(item(tr("About cam-face"), #selector(about)))
-        menu.addItem(.separator())
-        menu.addItem(item(tr("Quit cam-face"), #selector(NSApplication.terminate(_:)), key: "q", target: NSApp))
-        return menu
+        CamMenus.statusMenu(appName: "cam-face", availableUpdate: availableUpdate, actions: menuActions,
+                            afterSettings: [CamMenus.item(tr("Activity…"), action: #selector(openActivity), target: self)])
     }
 
-    // MARK: Menus
-
-    private func item(_ title: String, _ action: Selector, key: String = "", target: AnyObject? = nil) -> NSMenuItem {
-        let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
-        item.target = target ?? self
-        // macOS adds a symbol on its own to some items (a gear on Settings…); the owner wants the list text-only.
-        if #available(macOS 27, *) { item.preferredImageVisibility = .hidden }
-        return item
-    }
-
-    /// The menu bar shown while a cam-face window is active: About, Check for Updates…, Settings…, Quit, plus Edit
-    /// (copy and paste in text fields) and Window.
-    private func applicationMenu() -> NSMenu {
-        let root = NSMenu()
-        let app = NSMenu(title: "cam-face")
-        app.addItem(item(tr("About cam-face"), #selector(about)))
-        app.addItem(item(tr("Check for Updates…"), #selector(checkForUpdates)))
-        app.addItem(.separator())
-        app.addItem(item(tr("Settings…"), #selector(openSettings), key: ","))
-        app.addItem(.separator())
-        app.addItem(item(tr("Quit cam-face"), #selector(NSApplication.terminate(_:)), key: "q", target: NSApp))
-        let edit = NSMenu(title: tr("Edit"))
-        for (title, action, key) in [(tr("Undo"), Selector(("undo:")), "z"), (tr("Redo"), Selector(("redo:")), "Z"),
-                                     (tr("Cut"), #selector(NSText.cut(_:)), "x"), (tr("Copy"), #selector(NSText.copy(_:)), "c"),
-                                     (tr("Paste"), #selector(NSText.paste(_:)), "v"),
-                                     (tr("Select All"), #selector(NSText.selectAll(_:)), "a")] {
-            edit.addItem(NSMenuItem(title: title, action: action, keyEquivalent: key))   // nil target: the focused field
-        }
-        let window = NSMenu(title: tr("Window"))
-        window.addItem(NSMenuItem(title: tr("Close Window"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"))
-        for submenu in [app, edit, window] {
-            let holder = NSMenuItem(title: submenu.title, action: nil, keyEquivalent: "")
-            holder.submenu = submenu
-            root.addItem(holder)
-        }
-        return root
-    }
+    /// The menu bar shown while a cam-face window is active: the app menu, Edit for text fields, and Window.
+    private func applicationMenu() -> NSMenu { CamMenus.mainMenu(appName: "cam-face", actions: menuActions) }
 
     @objc private func openSettings() { showSettings(nil) }
     @objc private func openActivity() { showSettings(.activity) }
@@ -162,7 +104,7 @@ import SwiftUI
     func showSettings(_ pane: SettingsPane?) {
         let settings = self.settings ?? makeSettings()
         if let pane { settings.select(pane.rawValue) }
-        bringToFront()
+        CamMenus.bringToFront()
         settings.window.makeKeyAndOrderFront(nil)
     }
 
@@ -178,13 +120,6 @@ import SwiftUI
         return settings
     }
 
-    /// A menu bar app is not active by itself, and cooperative `activate()` is refused while another app is frontmost
-    /// (CamLid, macOS 26), so this asks to be frontmost. The protocol call avoids the deprecation warning.
-    private func bringToFront() {
-        (NSApp as LegacyActivation).activate(ignoringOtherApps: true)
-    }
 }
 
-@MainActor private protocol LegacyActivation { func activate(ignoringOtherApps: Bool) }
-extension NSApplication: LegacyActivation {}
 

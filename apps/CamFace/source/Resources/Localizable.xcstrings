@@ -51,16 +51,6 @@
         }
       }
     },
-    "About cam-face": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Giới thiệu cam-face"
-          }
-        }
-      }
-    },
     "Accessibility (typing the password)": {
       "localizations": {
         "vi": {
@@ -117,16 +107,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cho phép camera"
-          }
-        }
-      }
-    },
-    "Allow cam-face in System Settings › General › Login Items.": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cần cho phép cam-face trong Cài đặt hệ thống › Cài đặt chung › Mục đăng nhập."
           }
         }
       }
@@ -191,16 +171,6 @@
         }
       }
     },
-    "Check for Updates…": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kiểm tra cập nhật…"
-          }
-        }
-      }
-    },
     "Checked and saved in the Keychain.": {
       "localizations": {
         "vi": {
@@ -217,36 +187,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Chọn tệp…"
-          }
-        }
-      }
-    },
-    "Close Window": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đóng cửa sổ"
-          }
-        }
-      }
-    },
-    "Copy": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sao chép"
-          }
-        }
-      }
-    },
-    "Cut": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cắt"
           }
         }
       }
@@ -277,16 +217,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Đang tải mô hình khuôn mặt (18 MB) từ GitHub…"
-          }
-        }
-      }
-    },
-    "Edit": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sửa"
           }
         }
       }
@@ -801,16 +731,6 @@
         }
       }
     },
-    "Paste": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dán"
-          }
-        }
-      }
-    },
     "Paused": {
       "localizations": {
         "vi": {
@@ -861,16 +781,6 @@
         }
       }
     },
-    "Quit cam-face": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Thoát cam-face"
-          }
-        }
-      }
-    },
     "Ready": {
       "localizations": {
         "vi": {
@@ -897,16 +807,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Đã nhận ra, đang gõ mật khẩu"
-          }
-        }
-      }
-    },
-    "Redo": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Làm lại"
           }
         }
       }
@@ -981,32 +881,12 @@
         }
       }
     },
-    "Select All": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chọn tất cả"
-          }
-        }
-      }
-    },
     "Set Up Face…": {
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
             "value": "Thiết lập khuôn mặt…"
-          }
-        }
-      }
-    },
-    "Settings…": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cài đặt…"
           }
         }
       }
@@ -1271,16 +1151,6 @@
         }
       }
     },
-    "Undo": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hoàn tác"
-          }
-        }
-      }
-    },
     "Unlock": {
       "localizations": {
         "vi": {
@@ -1321,32 +1191,12 @@
         }
       }
     },
-    "Update to %@…": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cập nhật lên %@…"
-          }
-        }
-      }
-    },
     "Updates": {
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
             "value": "Cập nhật"
-          }
-        }
-      }
-    },
-    "Window": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cửa sổ"
           }
         }
       }

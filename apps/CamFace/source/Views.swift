@@ -1,7 +1,6 @@
 import AVFoundation
 import AppKit
 import CamKit
-import ServiceManagement
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -177,16 +176,17 @@ struct UnlockPane: View {
                 CamStatusRow(tr("Face"), done: model.enrolled,
                           detail: model.enrolled ? trf("%lld samples", model.sampleCount) : tr("Not enrolled"))
                 CamStatusRow(tr("Login password"), done: model.passwordSaved, detail: model.passwordSaved ? tr("Saved") : tr("Not saved"))
-                CamStatusRow(tr("Launch at login"), done: model.loginItem == .enabled,
-                          detail: model.loginItem == .enabled ? tr("On") : tr("Off"))
+                CamStatusRow(tr("Launch at login"), done: model.loginItem.state == .enabled,
+                          detail: model.loginItem.state == .enabled ? tr("On") : tr("Off"))
                 if !model.modelReady || !model.enrolled {
                     Button(tr("Set Up Face…")) { model.showSettings(.face) }
                 } else if !model.passwordSaved {
                     Button(tr("Save Password…")) { model.showSettings(.password) }
-                } else if model.loginItem != .enabled {
+                } else if model.loginItem.state != .enabled {
                     Button(tr("Turn On Launch at Login")) { model.setLoginItem(true) }
                     Text(tr("cam-face unlocks only while it runs. Opening it at login keeps face unlock ready after a restart."))
                         .font(.callout).foregroundStyle(.secondary)
+                    CamLoginItemStatus(item: model.loginItem)
                 }
             }
 
@@ -385,17 +385,12 @@ struct GeneralSettings: View {
 
     var body: some View {
         CamSettingsPane {
-            CamAppSection(language: $model.language,
-                          launchAtLogin: Binding(get: { model.loginItem == .enabled }, set: { model.setLoginItem($0) }),
+            CamAppSection(language: $model.language, loginItem: model.loginItem,
                           launchHelp: tr("Open cam-face at login so face unlock is ready after a restart"),
                           showInMenuBar: CamMenuBarChoice(
                               appName: "cam-face", shown: $model.showInMenuBar,
                               quitNote: tr("cam-face runs in the background. Closing this window keeps face unlock working. After you quit, only your password unlocks the Mac until you open cam-face again."),
-                              quit: { NSApp.terminate(nil) })) {
-                if model.loginItem == .requiresApproval {
-                    Text(tr("Allow cam-face in System Settings › General › Login Items.")).font(.caption).foregroundStyle(.secondary)
-                }
-            }
+                              quit: { NSApp.terminate(nil) }))
         }
     }
 }
