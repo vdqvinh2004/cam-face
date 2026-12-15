@@ -2,10 +2,10 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/icon-dark.png">
-  <img src="docs/assets/icon-light.png" alt="cam-face app icon" width="128" height="128">
+  <img src="docs/assets/icon-light.png" alt="CamFace app icon" width="128" height="128">
 </picture>
 
-# cam-face
+# CamFace
 
 **Look at your Mac. It unlocks.**
 
@@ -33,7 +33,7 @@ iPhone. Everything stays on the Mac.
   your login Keychain; no images are kept.
 - **Unlock on wake.** Open the lid or wake the display and the scan starts. A match needs your face on 3 frames, a
   blink or small head turn, and no sign of a screen. The scan lasts 5–30 s (12 s by default).
-- **Careful typing.** Keys go only to the Lock Screen, never to the app in front. cam-face checks before every key
+- **Careful typing.** Keys go only to the Lock Screen, never to the app in front. CamFace checks before every key
   that the same session is still locked.
 - **Safety pause** after 3 failed scans, a restart or a wrong password: face unlock waits until you unlock once with
   your password, like Touch ID.
@@ -42,15 +42,15 @@ iPhone. Everything stays on the Mac.
 
 ## Install
 
-Requires **macOS 15 or later on Apple silicon** and a camera. cam-face has no Apple Developer ID, so macOS blocks the
+Requires **macOS 15 or later on Apple silicon** and a camera. CamFace has no Apple Developer ID, so macOS blocks the
 first launch. You do these steps once.
 
 1. Download `CamFace-<version>-macos-arm64.zip` from the
    [latest release](https://github.com/vdqvinh2004/cam-face/releases/latest).
 2. Unzip it and drag **CamFace.app** to **Applications**.
-3. Open cam-face. macOS says it cannot verify the app: click **Done**, not *Move to Trash*.
+3. Open CamFace. macOS says it cannot verify the app: click **Done**, not *Move to Trash*.
 4. Open **System Settings › Privacy & Security**, scroll down, click **Open Anyway** next to CamFace and confirm with
-   your password. cam-face opens.
+   your password. CamFace opens.
 
 <details>
 <summary>Or clear the block in Terminal</summary>
@@ -62,7 +62,7 @@ xattr -dr com.apple.quarantine /Applications/CamFace.app
 </details>
 
 <details>
-<summary>Check the download first (recommended: cam-face holds your password)</summary>
+<summary>Check the download first (recommended: CamFace holds your password)</summary>
 
 Each release's notes list the zip's SHA-256.
 
@@ -79,13 +79,13 @@ codesign -dv --verbose=2 /Applications/CamFace.app 2>&1 | grep Authority   # Aut
 
 Settings › Unlock shows a setup list. Follow it:
 
-1. Allow the **camera** and **Accessibility** (Accessibility lets cam-face type the password).
+1. Allow the **camera** and **Accessibility** (Accessibility lets CamFace type the password).
 2. The face model (18 MB, [model-1](https://github.com/vdqvinh2004/cam-face/releases/tag/model-1)) downloads on first
    launch and is checked against pinned hashes. Then **Enroll Face** and **Test Recognition**.
 3. Settings › Password: type your Mac password and click **Check and Save**.
 4. Turn on **Unlock with your face** and **Launch at login**, then **Lock Screen to Try**.
 
-To stop, turn off **Unlock with your face** or quit cam-face. Your password still unlocks the Mac.
+To stop, turn off **Unlock with your face** or quit CamFace. Your password still unlocks the Mac.
 
 ## Privacy
 
@@ -124,5 +124,5 @@ Code: MIT, see [LICENSE](LICENSE). The face model, FaceLiVTv2-S, is CC BY-SA 4.0
 
 <div align="center"><sub>
 Part of the Cam apps: <a href="https://github.com/vdqvinh2004/cam-lid">CamLid</a> ·
-<a href="https://github.com/vdqvinh2004/cam-notch">CamNotch</a> · <b>cam-face</b>, built on <a href="https://github.com/vdqvinh2004/cam-kit">CamKit</a>.
+<a href="https://github.com/vdqvinh2004/cam-notch">CamNotch</a> · <b>CamFace</b>, built on <a href="https://github.com/vdqvinh2004/cam-kit">CamKit</a>.
 </sub></div>

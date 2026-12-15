@@ -1,6 +1,6 @@
 # FaceLiVTv2-S FP32 Core ML
 
-cam-face recognizes faces with this face-embedding model. It is not part of this repository: `fetch.sh`
+CamFace recognizes faces with this face-embedding model. It is not part of this repository: `fetch.sh`
 downloads it, and the app downloads it on first launch, from the `model-1` release asset
 `facelivtv2-s-fp32.mlmodelc.zip`. Both install it only if every file matches the hashes below.
 
@@ -15,7 +15,7 @@ downloads it, and the app downloads it on first launch, from the `model-1` relea
 - **No FP16.** The FP16 export (9.6 MB instead of 18.8 MB) failed 8/8 reference fixtures: its minimum
   cosine was 0.975–0.990, below the required 0.9999.
 - **`fixtures/`.** It holds `input-N.f32` and `reference-N.f32` pairs: synthetic inputs (no real faces) and
-  their PyTorch reference embeddings. The cam-face self-test checks that pair 0 still reproduces its
+  their PyTorch reference embeddings. The CamFace self-test checks that pair 0 still reproduces its
   reference (cosine > 0.999).
 
 ## Measured on LFW
@@ -62,7 +62,7 @@ These are public photos, not a false-accept rate for your camera and room. The i
   (many are research or non-commercial only), and the upstream release does not say which ones were used.
   The model is distributed separately from the app (the `model-1` release) so it can be withdrawn without
   touching the app. Do not use it commercially unless you have cleared that yourself.
-- The cam-face code (MIT) does not cover this model.
+- The CamFace code (MIT) does not cover this model.
 
 `build.sh`, `fetch.sh` and `source/ModelStore.swift` check these hashes:
 

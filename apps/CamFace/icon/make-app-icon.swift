@@ -1,4 +1,4 @@
-// Draws the cam-face app icon: a whole orange (cam) with the Face ID mark on its peel. It shares the Cam Group look
+// Draws the CamFace app icon: a whole orange (cam) with the Face ID mark on its peel. It shares the Cam Group look
 // with CamLid: the same peel, leaf, cream tile in Light and night tile with stars in Dark (copied from CamLid's
 // scripts/make-app-icon.swift). Writes AppIcon.icon, an Icon Composer icon; build.sh compiles it with actool.
 // Usage: swift apps/CamFace/icon/make-app-icon.swift apps/CamFace/icon

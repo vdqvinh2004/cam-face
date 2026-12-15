@@ -6,7 +6,7 @@ import IOKit
 import OpenDirectory
 import Security
 
-// cam-face unlock path on the owner's Mac (owner decision 2026-12-07):
+// CamFace unlock path on the owner's Mac (owner decision 2026-12-07):
 // lock → camera recognition → preflight → read the login password from the Keychain → post it as key events
 // to this session's loginwindow → observe the unlock. Not hardware-bound: the events are synthetic, and the lock
 // checks use undocumented session flags.

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build cam-face (final user-space app) into apps/CamFace/build/CamFace.app; `--install` also copies it
+# Build CamFace (final user-space app) into apps/CamFace/build/CamFace.app; `--install` also copies it
 # to ~/Applications. Signs with a stable identity so camera/Accessibility grants and Keychain access
 # survive rebuilds (an ad-hoc signature changes with every build).
 set -eu
@@ -46,7 +46,7 @@ if [ ! -x "$vault" ] || [ "$(cat "$here/vault/source.sha256" 2>/dev/null)" != "$
     echo "$vault_sum" > "$here/vault/source.sha256"
     echo "NOTE: CamFaceVault rebuilt; the keychain will ask once more for each item" >&2
 fi
-# A caller that is not cam-face (here: this shell) must be refused.
+# A caller that is not CamFace (here: this shell) must be refused.
 if "$vault" exists login-password 2>"$build/vault.err" || ! grep -q caller_untrusted "$build/vault.err"; then
     echo "CamFaceVault did not refuse an untrusted caller" >&2; exit 1
 fi
@@ -54,12 +54,12 @@ fi
 app="$build/CamFace.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$build/CamFace" "$app/Contents/MacOS/"
-# Localized strings (en, vi) for cam-face and CamKit; Bundle.module finds them in Contents/Resources.
+# Localized strings (en, vi) for CamFace and CamKit; Bundle.module finds them in Contents/Resources.
 for bundle in CamFace_CamFace.bundle CamKit_CamKit.bundle; do
     /usr/bin/ditto "$products/$bundle" "$app/Contents/Resources/$bundle"
 done
 mkdir -p "$app/Contents/Resources/vi.lproj"
-printf '"NSCameraUsageDescription" = "cam-face dùng camera để đăng ký khuôn mặt và nhận diện bạn khi Mac đang khóa. Ảnh không được lưu.";\n' \
+printf '"NSCameraUsageDescription" = "CamFace dùng camera để đăng ký khuôn mặt và nhận diện bạn khi Mac đang khóa. Ảnh không được lưu.";\n' \
     > "$app/Contents/Resources/vi.lproj/InfoPlist.strings"
 if [ "${CAMFACE_BUNDLE_MODEL:-1}" != 0 ]; then
     /usr/bin/ditto "$model_src" "$app/Contents/Resources/facelivtv2-s-fp32.mlmodelc"
@@ -75,8 +75,8 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <plist version="1.0">
 <dict>
     <key>CFBundleIdentifier</key><string>local.camface.app</string>
-    <key>CFBundleName</key><string>cam-face</string>
-    <key>CFBundleDisplayName</key><string>cam-face</string>
+    <key>CFBundleName</key><string>CamFace</string>
+    <key>CFBundleDisplayName</key><string>CamFace</string>
     <key>CFBundleExecutable</key><string>CamFace</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleVersion</key><string>$build_number</string>
@@ -90,7 +90,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundleIconName</key><string>AppIcon</string>
     <key>NSHighResolutionCapable</key><true/>
-    <key>NSCameraUsageDescription</key><string>cam-face uses the camera to enroll your face and recognize you while the Mac is locked. No images are stored.</string>
+    <key>NSCameraUsageDescription</key><string>CamFace uses the camera to enroll your face and recognize you while the Mac is locked. No images are stored.</string>
 </dict>
 </plist>
 PLIST

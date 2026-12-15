@@ -5,7 +5,7 @@ import CoreVideo
 import Foundation
 @preconcurrency import Vision
 
-// cam-face recognition:
+// CamFace recognition:
 // Apple Vision face + landmark detection → five-point similarity alignment → FaceLiVTv2-S FP32
 // Core ML (model/MODEL.md, CC BY-SA 4.0) → 512-D embedding. Enrollment builds a Face ID-style ring gallery.
 // Unlock comparison considers only the face nearest the centre and also needs a basic liveness cue

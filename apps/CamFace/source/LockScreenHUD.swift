@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-// A Face ID badge at the top centre of the Lock Screen, just below the notch, while cam-face scans.
+// A Face ID badge at the top centre of the Lock Screen, just below the notch, while CamFace scans.
 // It stays a separate badge (not part of the notch) so the notch stays free.
 // macOS has no public API for drawing above the Lock Screen: the window is moved into a private
 // SkyLight space at the "notification centre at screen lock" level, as lock-screen widgets do.
@@ -54,7 +54,7 @@ struct LockScreenBadge: View {
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: state)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("cam-face: \(label)")
+        .accessibilityLabel("CamFace: \(label)")
     }
 }
 

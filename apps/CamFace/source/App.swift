@@ -3,7 +3,7 @@ import AppKit
 import CamKit
 import SwiftUI
 
-// cam-face: unlocks the owner's own locked macOS session with the built-in camera (owner decision
+// CamFace: unlocks the owner's own locked macOS session with the built-in camera (owner decision
 // 2026-12-07: real Mac, main account, user-space app, basic anti-photo, failure limit, centre face).
 // Not a hardware-bound unlock; see Unlock.swift and SECURITY.md.
 
@@ -50,7 +50,7 @@ import SwiftUI
     private(set) var modelReady = ModelStore.current() != nil
     private(set) var modelBusy = false
     private(set) var modelMessage: String?
-    /// Settings › General › Show in menu bar. Off: no icon; opening cam-face again shows Settings.
+    /// Settings › General › Show in menu bar. Off: no icon; opening CamFace again shows Settings.
     var showInMenuBar: Bool {
         didSet { UserDefaults.standard.set(showInMenuBar, forKey: "showInMenuBar") }
     }

@@ -169,7 +169,7 @@ struct UnlockPane: View {
                         Button(tr("Request Accessibility")) { model.requestTrust() }
                         Button(tr("Check Again")) { model.refresh() }
                     }
-                    Text(tr("After you turn on cam-face in System Settings › Privacy & Security › Accessibility, you may need to quit and reopen the app."))
+                    Text(tr("After you turn on CamFace in System Settings › Privacy & Security › Accessibility, you may need to quit and reopen the app."))
                         .font(.callout).foregroundStyle(.secondary)
                 }
                 CamStatusRow(tr("Face model"), done: model.modelReady, detail: model.modelReady ? tr("Installed") : tr("Not installed"))
@@ -184,7 +184,7 @@ struct UnlockPane: View {
                     Button(tr("Save Password…")) { model.showSettings(.password) }
                 } else if model.loginItem.state != .enabled {
                     Button(tr("Turn On Launch at Login")) { model.setLoginItem(true) }
-                    Text(tr("cam-face unlocks only while it runs. Opening it at login keeps face unlock ready after a restart."))
+                    Text(tr("CamFace unlocks only while it runs. Opening it at login keeps face unlock ready after a restart."))
                         .font(.callout).foregroundStyle(.secondary)
                     CamLoginItemStatus(item: model.loginItem)
                 }
@@ -223,7 +223,7 @@ struct FacePane: View {
                 Section(tr("Face model")) {
                     CamNoticeCard(tone: .warning, systemImage: "arrow.down.circle",
                                   title: tr("The face model isn’t installed"),
-                                  message: tr("cam-face needs the FaceLiVTv2-S model (18 MB, CC BY-SA 4.0). It is downloaded from the project’s GitHub release and checked against pinned hashes before use."),
+                                  message: tr("CamFace needs the FaceLiVTv2-S model (18 MB, CC BY-SA 4.0). It is downloaded from the project’s GitHub release and checked against pinned hashes before use."),
                                   actionTitle: model.modelBusy ? nil : tr("Download"), onAction: model.downloadModel)
                     HStack {
                         if model.modelBusy { ProgressView().controlSize(.small).accessibilityLabel(tr("Downloading the face model")) }
@@ -386,10 +386,10 @@ struct GeneralSettings: View {
     var body: some View {
         CamSettingsPane {
             CamAppSection(language: $model.language, loginItem: model.loginItem,
-                          launchHelp: tr("Open cam-face at login so face unlock is ready after a restart"),
+                          launchHelp: tr("Open CamFace at login so face unlock is ready after a restart"),
                           showInMenuBar: CamMenuBarChoice(
-                              appName: "cam-face", shown: $model.showInMenuBar,
-                              quitNote: tr("cam-face runs in the background. Closing this window keeps face unlock working. After you quit, only your password unlocks the Mac until you open cam-face again."),
+                              appName: "CamFace", shown: $model.showInMenuBar,
+                              quitNote: tr("CamFace runs in the background. Closing this window keeps face unlock working. After you quit, only your password unlocks the Mac until you open CamFace again."),
                               quit: { NSApp.terminate(nil) }))
         }
     }

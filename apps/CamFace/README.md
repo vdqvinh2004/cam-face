@@ -1,4 +1,4 @@
-# cam-face app
+# CamFace app
 
 The user-space app. It unlocks the owner's own locked macOS session with the built-in camera, by typing the
 login password as key events sent to this session's `loginwindow`. Read [SECURITY.md](../../SECURITY.md) first.
@@ -61,12 +61,12 @@ login password as key events sent to this session's `loginwindow`. Read [SECURIT
    - when the typed password did not unlock within 8 s. If the stored password is no longer correct
      at the next manual unlock, it is deleted.
 
-cam-face is a menu bar app, like every Cam app: no Dock icon (`LSUIElement`). It keeps running in the background, and face
+CamFace is a menu bar app, like every Cam app: no Dock icon (`LSUIElement`). It keeps running in the background, and face
 unlock works only while it runs. **Launch at login** (Settings → General, also offered in the setup list) keeps it
-running after a restart. **Quit cam-face** in the menu, in Settings → General, or Command-Q while its window is active,
-stops it until cam-face is opened again. Opening cam-face while it runs shows Settings. At launch, Settings opens by
+running after a restart. **Quit CamFace** in the menu, in Settings → General, or Command-Q while its window is active,
+stops it until CamFace is opened again. Opening CamFace while it runs shows Settings. At launch, Settings opens by
 itself only while setup is unfinished, so a login launch shows nothing but the menu bar icon. Turning off **Show in
-menu bar** (Settings → General) hides that icon too: cam-face keeps unlocking, and opening it again from
+menu bar** (Settings → General) hides that icon too: CamFace keeps unlocking, and opening it again from
 Spotlight or Finder shows Settings.
 
 ## Interface, language and updates
@@ -76,7 +76,7 @@ The interface follows **CamKit**, the standard every Cam app follows
 
 - Menu bar icon (`source/MenuBar.swift`): the Face ID symbol when on, dimmed when off, with a warning badge when
   paused or setup is unfinished. Any click opens one short menu: Settings…, Activity…, Check for Updates…, About
-  cam-face, Quit cam-face. There is no dashboard; the face unlock switch is in Settings → Unlock.
+  CamFace, Quit CamFace. There is no dashboard; the face unlock switch is in Settings → Unlock.
 - **Settings** (Command-,) is a native preference window with a toolbar, General first and Updates last:
   **General** (language, open at login, quit), **Unlock** (state, setup list, unlock switch, scan time, lock to try),
   **Face** (model, ring enrollment, test), **Password**, **Activity** (log), **Updates**. It keeps the last pane.
@@ -85,9 +85,9 @@ The interface follows **CamKit**, the standard every Cam app follows
 - Updates: CamKit's GitHub release updater, the same in every Cam app. It reads public releases of
   `vdqvinh2004/cam-face`, downloads `CamFace-<version>-macos-arm64.zip`, checks its SHA-256, the signature
   (pinned leaf certificate), bundle ID and version, then swaps the app after it quits. Installing waits while
-  the camera is scanning or enrolling. The daily check is on by default in cam-face (CamKit's default is off);
+  the camera is scanning or enrolling. The daily check is on by default in CamFace (CamKit's default is off);
   a release it finds puts a dot on the menu bar icon and *Update to x.y.z…* at the top of the menu, which opens
-  Settings → Updates. With the icon hidden there is no other notice: opening cam-face again goes to
+  Settings → Updates. With the icon hidden there is no other notice: opening CamFace again goes to
   Settings → Updates while an update waits. Nothing installs without the Update click. Until that repository has a release, the check reports "No published
   release was found".
 - Face model: `build.sh` bundles `model/` (downloaded by `model/fetch.sh`). A release build leaves it out and downloads the model on launch while it is missing (or the owner clicks Download or chooses the file) from the
@@ -118,7 +118,7 @@ ad hoc. The project certificate has no Team ID (there is no Apple Developer acco
 keychain trusts each binary by cdhash. All Keychain access therefore goes through `CamFaceVault`
 (`vault/Vault.swift`), which is copied into `Contents/Helpers`. `build.sh` recompiles it only when its
 source changes, so after one "Always Allow" per item, app rebuilds no longer ask. The vault serves only a
-parent process that satisfies cam-face's designated requirement; `build.sh` checks that it refuses a
+parent process that satisfies CamFace's designated requirement; `build.sh` checks that it refuses a
 shell. `CamFace --vault-probe` reports whether the items exist without reading them.
 
 ## Setup
@@ -126,7 +126,7 @@ shell. `CamFace --vault-probe` reports whether the items exist without reading t
 1. Open `CamFace.app`.
 2. Settings opens at **Unlock**. In **Setup**:
    - press **Allow Camera**;
-   - press **Request Accessibility** and enable cam-face in System Settings → Privacy & Security →
+   - press **Request Accessibility** and enable CamFace in System Settings → Privacy & Security →
      Accessibility;
    - quit and reopen the app if the status does not update.
 3. In **Settings → Face**, press **Enroll Face**: look straight, then turn your head until the ring is green. Use

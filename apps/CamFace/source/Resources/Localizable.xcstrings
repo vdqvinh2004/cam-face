@@ -91,12 +91,12 @@
         }
       }
     },
-    "After you turn on cam-face in System Settings › Privacy & Security › Accessibility, you may need to quit and reopen the app.": {
+    "After you turn on CamFace in System Settings › Privacy & Security › Accessibility, you may need to quit and reopen the app.": {
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sau khi bật cam-face trong Cài đặt hệ thống › Quyền riêng tư & Bảo mật › Trợ năng, có thể cần thoát và mở lại app."
+            "value": "Sau khi bật CamFace trong Cài đặt hệ thống › Quyền riêng tư & Bảo mật › Trợ năng, có thể cần thoát và mở lại app."
           }
         }
       }
@@ -671,12 +671,12 @@
         }
       }
     },
-    "Open cam-face at login so face unlock is ready after a restart": {
+    "Open CamFace at login so face unlock is ready after a restart": {
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mở cam-face khi đăng nhập để mở khóa bằng khuôn mặt sẵn sàng sau khi khởi động lại"
+            "value": "Mở CamFace khi đăng nhập để mở khóa bằng khuôn mặt sẵn sàng sau khi khởi động lại"
           }
         }
       }
@@ -1231,42 +1231,42 @@
         }
       }
     },
-    "cam-face needs the FaceLiVTv2-S model (18 MB, CC BY-SA 4.0). It is downloaded from the project’s GitHub release and checked against pinned hashes before use.": {
+    "CamFace needs the FaceLiVTv2-S model (18 MB, CC BY-SA 4.0). It is downloaded from the project’s GitHub release and checked against pinned hashes before use.": {
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "cam-face cần mô hình FaceLiVTv2-S (18 MB, CC BY-SA 4.0). Mô hình được tải từ bản phát hành GitHub của dự án và được đối chiếu mã băm cố định trước khi dùng."
+            "value": "CamFace cần mô hình FaceLiVTv2-S (18 MB, CC BY-SA 4.0). Mô hình được tải từ bản phát hành GitHub của dự án và được đối chiếu mã băm cố định trước khi dùng."
           }
         }
       }
     },
-    "cam-face runs in the background. Closing this window keeps face unlock working. After you quit, only your password unlocks the Mac until you open cam-face again.": {
+    "CamFace runs in the background. Closing this window keeps face unlock working. After you quit, only your password unlocks the Mac until you open CamFace again.": {
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "cam-face chạy nền. Đóng cửa sổ này thì mở khóa bằng khuôn mặt vẫn hoạt động. Sau khi thoát, chỉ mật khẩu mới mở khóa được máy Mac cho đến khi bạn mở lại cam-face."
+            "value": "CamFace chạy nền. Đóng cửa sổ này thì mở khóa bằng khuôn mặt vẫn hoạt động. Sau khi thoát, chỉ mật khẩu mới mở khóa được máy Mac cho đến khi bạn mở lại CamFace."
           }
         }
       }
     },
-    "cam-face unlocks only while it runs. Opening it at login keeps face unlock ready after a restart.": {
+    "CamFace unlocks only while it runs. Opening it at login keeps face unlock ready after a restart.": {
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "cam-face chỉ mở khóa được khi đang chạy. Mở cùng macOS giúp sẵn sàng mở khóa sau khi khởi động lại."
+            "value": "CamFace chỉ mở khóa được khi đang chạy. Mở cùng macOS giúp sẵn sàng mở khóa sau khi khởi động lại."
           }
         }
       }
     },
-    "cam-face: %@": {
+    "CamFace: %@": {
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "cam-face: %@"
+            "value": "CamFace: %@"
           }
         }
       }

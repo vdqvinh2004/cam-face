@@ -3,10 +3,10 @@ import CamKit
 import Combine
 import SwiftUI
 
-// cam-face lives in the menu bar (Cam Design System): no Dock icon. Any click on its icon opens one short menu
+// CamFace lives in the menu bar (Cam Design System): no Dock icon. Any click on its icon opens one short menu
 // (Settings, Activity, Check for Updates, About, Quit); Settings is a native preference window with a toolbar.
 // A release found by the update check adds "Update to x.y.z…" on top of the menu and a dot on the icon. With the
-// icon hidden, it shows in Settings › Updates, which opening cam-face again goes to while an update waits.
+// icon hidden, it shows in Settings › Updates, which opening CamFace again goes to while an update waits.
 // Face unlock works only while the app runs; Launch at login keeps it running after a restart.
 
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -30,7 +30,7 @@ import SwiftUI
         if !model.setupComplete { showSettings(.unlock) }
     }
 
-    /// Opening cam-face again (Finder, Spotlight) while it runs shows Settings, at Updates while an update waits.
+    /// Opening CamFace again (Finder, Spotlight) while it runs shows Settings, at Updates while an update waits.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         showSettings(availableUpdate != nil ? .updates : nil)
         return false
@@ -52,7 +52,7 @@ import SwiftUI
         let symbol = model.ready && model.pauseText == nil || model.setupComplete && !model.enabled
             ? "faceid" : "person.crop.circle.badge.exclamationmark"
         let update = availableUpdate
-        let label = trf("cam-face: %@", status.title) + (update.map { ", " + CamMenus.updateNote($0) } ?? "")
+        let label = trf("CamFace: %@", status.title) + (update.map { ", " + CamMenus.updateNote($0) } ?? "")
         let image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
         image?.isTemplate = true
         button.image = update != nil ? image.map(CamMenus.withUpdateDot) : image
@@ -62,7 +62,7 @@ import SwiftUI
         statusItem.isVisible = model.showInMenuBar
         _ = model.language   // menus and Settings labels follow a language change
         statusItem.menu = statusMenu()   // left and right click both open it
-        CamMenus.installMainMenu(appName: "cam-face", actions: menuActions)
+        CamMenus.installMainMenu(appName: "CamFace", actions: menuActions)
         settings?.refreshLabels()
     }
 
@@ -79,7 +79,7 @@ import SwiftUI
 
     /// Any click opens it: Settings…, Activity…, Check for Updates…, About, Quit (CamKit's order and words).
     private func statusMenu() -> NSMenu {
-        CamMenus.statusMenu(appName: "cam-face", availableUpdate: availableUpdate, actions: menuActions,
+        CamMenus.statusMenu(appName: "CamFace", availableUpdate: availableUpdate, actions: menuActions,
                             afterSettings: [CamMenus.item(tr("Activity…"), action: #selector(openActivity), target: self)])
     }
 
@@ -109,10 +109,10 @@ import SwiftUI
     private func makeSettings() -> CamSettingsWindow {
         let panes = SettingsPane.allCases.map { pane in CamSettingsWindow.Pane(id: pane.rawValue, symbol: pane.symbol) { pane.title } }
         let stored = UserDefaults.standard.string(forKey: "settingsPane") ?? SettingsPane.unlock.rawValue
-        let settings = CamSettingsWindow(name: "cam-face", panes: panes, selected: stored) { [model] id in
+        let settings = CamSettingsWindow(name: "CamFace", panes: panes, selected: stored) { [model] id in
             SettingsPaneView(model: model, pane: SettingsPane(rawValue: id) ?? .unlock)
         }
-        // Remembers the last pane (CamKit DESIGN.md). Closing the window keeps cam-face running.
+        // Remembers the last pane (CamKit DESIGN.md). Closing the window keeps CamFace running.
         settings.onClose = { UserDefaults.standard.set($0, forKey: "settingsPane") }
         self.settings = settings
         return settings
