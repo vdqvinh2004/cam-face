@@ -102,7 +102,7 @@ unless you turn that off), an update you start, and the one-time model download,
 Requires Xcode 26 or later (Swift 6).
 
 cam-face uses [CamKit](https://github.com/vdqvinh2004/cam-kit), the Cam Group package shared with
-[CamLid](https://github.com/vdqvinh2004/cam-lid) (design components, language switch, About window, GitHub release
+[CamLid](https://github.com/vdqvinh2004/cam-lid) and [CamNotch](https://github.com/vdqvinh2004/cam-notch) (design components, language switch, About window, GitHub release
 updates). SwiftPM fetches it at the pinned version.
 
 ```sh

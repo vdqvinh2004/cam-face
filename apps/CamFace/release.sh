@@ -14,6 +14,8 @@ model=facelivtv2-s-fp32.mlmodelc
 /usr/bin/security find-identity -v -p codesigning | grep -q "$cert" || { echo "signing certificate $cert not found" >&2; exit 1; }
 # A published version is never rebuilt: its zip and checksum would change under the same name.
 [ ! -e "$dist/$name.zip" ] || { echo "$dist/$name.zip exists; bump version= in build.sh" >&2; exit 1; }
+# A release must come from a commit, like CamLid's and CamNotch's (ALLOW_DIRTY=1 to override).
+[ -z "$(git -C "$here" status --porcelain)" ] || [ "${ALLOW_DIRTY:-0}" = 1 ] || { echo "uncommitted changes; release from a commit" >&2; exit 1; }
 
 CAMFACE_SIGN_IDENTITY=$cert CAMFACE_BUNDLE_MODEL=0 sh "$here/build.sh"
 app="$here/build/CamFace.app"
@@ -23,7 +25,7 @@ mkdir -p "$dist"
 /usr/bin/ditto -c -k --keepParent "$app" "$dist/$name.zip"
 check="$here/build/unzipped"
 /usr/bin/ditto -x -k "$dist/$name.zip" "$check"
-/usr/bin/codesign --verify --strict "$check/CamFace.app"   # the signature must survive the archive
+/usr/bin/codesign --verify --deep --strict "$check/CamFace.app"   # the signature must survive the archive; --deep as the updater checks
 
 stage="$here/build/model-asset"
 mkdir -p "$stage"
