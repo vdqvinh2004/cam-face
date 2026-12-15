@@ -52,7 +52,7 @@ import SwiftUI
         let symbol = model.ready && model.pauseText == nil || model.setupComplete && !model.enabled
             ? "faceid" : "person.crop.circle.badge.exclamationmark"
         let update = availableUpdate
-        let label = trf("cam-face: %@", status.title) + (update.map { ", " + trf("update %@ available", $0) } ?? "")
+        let label = trf("cam-face: %@", status.title) + (update.map { ", " + CamMenus.updateNote($0) } ?? "")
         let image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
         image?.isTemplate = true
         button.image = update != nil ? image.map(CamMenus.withUpdateDot) : image
@@ -62,7 +62,7 @@ import SwiftUI
         statusItem.isVisible = model.showInMenuBar
         _ = model.language   // menus and Settings labels follow a language change
         statusItem.menu = statusMenu()   // left and right click both open it
-        NSApp.mainMenu = applicationMenu()
+        CamMenus.installMainMenu(appName: "cam-face", actions: menuActions)
         settings?.refreshLabels()
     }
 
@@ -83,8 +83,6 @@ import SwiftUI
                             afterSettings: [CamMenus.item(tr("Activity…"), action: #selector(openActivity), target: self)])
     }
 
-    /// The menu bar shown while a cam-face window is active: the app menu, Edit for text fields, and Window.
-    private func applicationMenu() -> NSMenu { CamMenus.mainMenu(appName: "cam-face", actions: menuActions) }
 
     @objc private func openSettings() { showSettings(nil) }
     @objc private func openActivity() { showSettings(.activity) }
@@ -114,7 +112,7 @@ import SwiftUI
         let settings = CamSettingsWindow(name: "cam-face", panes: panes, selected: stored) { [model] id in
             SettingsPaneView(model: model, pane: SettingsPane(rawValue: id) ?? .unlock)
         }
-        // Remembers the last pane, like CamLid. Closing the window keeps cam-face running.
+        // Remembers the last pane (CamKit DESIGN.md). Closing the window keeps cam-face running.
         settings.onClose = { UserDefaults.standard.set($0, forKey: "settingsPane") }
         self.settings = settings
         return settings

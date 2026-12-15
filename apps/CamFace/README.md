@@ -61,7 +61,7 @@ login password as key events sent to this session's `loginwindow`. Read [SECURIT
    - when the typed password did not unlock within 8 s. If the stored password is no longer correct
      at the next manual unlock, it is deleted.
 
-cam-face is a menu bar app, like CamLid: no Dock icon (`LSUIElement`). It keeps running in the background, and face
+cam-face is a menu bar app, like every Cam app: no Dock icon (`LSUIElement`). It keeps running in the background, and face
 unlock works only while it runs. **Launch at login** (Settings → General, also offered in the setup list) keeps it
 running after a restart. **Quit cam-face** in the menu, in Settings → General, or Command-Q while its window is active,
 stops it until cam-face is opened again. Opening cam-face while it runs shows Settings. At launch, Settings opens by
@@ -71,7 +71,7 @@ Spotlight or Finder shows Settings.
 
 ## Interface, language and updates
 
-The interface follows the Cam Group design shared with CamLid through **CamKit**
+The interface follows **CamKit**, the standard every Cam app follows
 ([cam-kit](https://github.com/vdqvinh2004/cam-kit), see its `DESIGN.md`): status labels, notice cards and the empty state come from CamKit.
 
 - Menu bar icon (`source/MenuBar.swift`): the Face ID symbol when on, dimmed when off, with a warning badge when
@@ -82,7 +82,7 @@ The interface follows the Cam Group design shared with CamLid through **CamKit**
   **Face** (model, ring enrollment, test), **Password**, **Activity** (log), **Updates**. It keeps the last pane.
 - Language: English or Vietnamese, following the system unless chosen in Settings → General. Strings are
   English keys in `source/Resources/Localizable.xcstrings`; CamKit carries its own.
-- Updates: CamKit's GitHub release updater, as in CamLid. It reads public releases of
+- Updates: CamKit's GitHub release updater, the same in every Cam app. It reads public releases of
   `vdqvinh2004/cam-face`, downloads `CamFace-<version>-macos-arm64.zip`, checks its SHA-256, the signature
   (pinned leaf certificate), bundle ID and version, then swaps the app after it quits. Installing waits while
   the camera is scanning or enrolling. The daily check is on by default in cam-face (CamKit's default is off);

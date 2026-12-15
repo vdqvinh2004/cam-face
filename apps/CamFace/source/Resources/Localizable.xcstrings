@@ -1280,16 +1280,6 @@
           }
         }
       }
-    },
-    "update %@ available": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "có bản cập nhật %@"
-          }
-        }
-      }
     }
   },
   "version": "1.0"

@@ -106,6 +106,7 @@ PLIST
 # The Cam Group rules the compiler cannot see (menu bar app, x.y.z version, CamKit resources, current SDK stamp).
 camkit="$here/Packages/cam-kit"   # present while `swift package edit cam-kit` points at a local checkout
 [ -d "$camkit" ] || camkit="$here/.build/checkouts/cam-kit"
+sh "$camkit/scripts/check-source.sh" "$here/source" >/dev/null
 sh "$camkit/scripts/check-app.sh" "$app" >/dev/null
 (cd "$build" && /usr/bin/shasum -a 256 CamFace.app/Contents/MacOS/CamFace CamFace.app/Contents/Helpers/CamFaceVault > SHA256SUMS)
 
