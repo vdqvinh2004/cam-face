@@ -6,7 +6,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/vdqvinh2004/cam-kit",
       "state" : {
-        "revision" : "1a5e2baca63072a8ffc9bbfc6e2d33c19ee41b5d",
+        "revision" : "311e7732a8f91b43082ce8c593758146ce972846",
         "version" : "0.5.0"
       }
     }
