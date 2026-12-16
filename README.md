@@ -29,16 +29,25 @@ iPhone. Everything stays on the Mac.
 
 ## Features
 
-- **Face ID-style enrollment.** Look straight, then turn your head until the ring is full. About 11 face samples go to
-  your login Keychain; no images are kept.
-- **Unlock on wake.** Open the lid or wake the display and the scan starts. A match needs your face on 3 frames, a
-  blink or small head turn, and no sign of a screen. The scan lasts 5–30 s (12 s by default).
-- **Careful typing.** Keys go only to the Lock Screen, never to the app in front. CamFace checks before every key
-  that the same session is still locked.
-- **Safety pause** after 3 failed scans, a restart or a wrong password: face unlock waits until you unlock once with
-  your password, like Touch ID.
-- **Stays out of the way:** a menu bar icon (which you can hide), a small Lock Screen badge, *Launch at login*.
-- English and Tiếng Việt.
+**Pipeline.** Apple Vision face and landmark detection, five-point similarity alignment to 112×112, then
+[FaceLiVTv2-S](apps/CamFace/model/MODEL.md) (FP32 Core ML, about 2 ms) gives a 512-D embedding. On LFW, at the app's
+threshold of 0.45, it accepted 0 of 3,000 stranger pairs and missed 7.9 % of same-person pairs
+([measurements](apps/CamFace/model/MODEL.md#measured-on-lfw)). The model is downloaded on first launch and checked
+against pinned hashes.
+
+- **Enrollment:** a Face ID-style ring of about 11 embeddings. No images are kept.
+- **Scan:** starts on wake, lid open, or input at the Lock Screen after a manual lock; runs 5–30 s (12 s default).
+- **Match:** the face nearest the centre scores ≥ 0.45 on 3 frames, plus a liveness cue: a blink, or a head turn
+  (12° of Vision yaw) in which a homography fitted to eyes, brows and lips leaves the nose off the plane, as a flat
+  photo or screen cannot. Clumped glass glare, or a device held up to the camera, on 3 frames refuses the scan.
+  Thresholds are uncalibrated: this stops a still photo and an obvious phone or tablet, not a good video or a mask.
+- **Delivery:** the password and embeddings live in the login Keychain, reached only through the bundled
+  `CamFaceVault` helper. On a match CamFace checks through `CGSessionCopyCurrentDictionary` that the same session is
+  still locked on the console, waits for loginwindow to turn on Secure Input, then posts HID key events, re-checking
+  both before every key.
+- **Pause:** after 3 failed matches, a restart, or a typed password that did not unlock, face unlock waits for one
+  password unlock. Password and Touch ID always work.
+- Menu bar icon (can be hidden), a Lock Screen progress badge, *Launch at login*, English and Tiếng Việt.
 
 ## Install
 
