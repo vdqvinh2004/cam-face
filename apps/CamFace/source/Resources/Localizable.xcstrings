@@ -241,12 +241,12 @@
         }
       }
     },
-    "Enrollment didn’t finish. It needs at least 3 samples looking straight ahead.": {
+    "Enrollment stopped. Complete the ring to save a new face.": {
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Đăng ký chưa xong. Cần ít nhất 3 mẫu nhìn thẳng."
+            "value": "Đã dừng đăng ký. Hoàn tất vòng tròn để lưu khuôn mặt mới."
           }
         }
       }
@@ -681,14 +681,24 @@
         }
       }
     },
-    "Partly enrolled (%lld%% of the ring). Enroll again to complete the ring.": {
+    "Blink or turn": {
       "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đã đăng ký một phần (vòng tròn %lld%%). Nên đăng ký lại để đủ vòng."
-          }
-        }
+        "vi": { "stringUnit": { "state": "translated", "value": "Chớp mắt hoặc quay đầu" } }
+      }
+    },
+    "Face the camera": {
+      "localizations": {
+        "vi": { "stringUnit": { "state": "translated", "value": "Nhìn vào camera" } }
+      }
+    },
+    "Adjust lighting": {
+      "localizations": {
+        "vi": { "stringUnit": { "state": "translated", "value": "Chỉnh ánh sáng" } }
+      }
+    },
+    "Move closer": {
+      "localizations": {
+        "vi": { "stringUnit": { "state": "translated", "value": "Lại gần hơn" } }
       }
     },
     "Password": {

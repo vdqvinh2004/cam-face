@@ -75,11 +75,11 @@ case "read", "read-quiet":
 case "save":
     let data = FileHandle.standardInput.readDataToEndOfFile()
     guard !data.isEmpty, data.count <= 1 << 20 else { finish(errSecParam) }
-    SecItemDelete(base as CFDictionary)
-    var item = base
-    item[kSecValueData] = data
-    item[kSecAttrLabel] = label
-    finish(SecItemAdd(item as CFDictionary, nil))
+    // Never delete the old item or its ACL just to replace the value.
+    let changes: [CFString: Any] = [kSecValueData: data, kSecAttrLabel: label]
+    let status = SecItemUpdate(base as CFDictionary, changes as CFDictionary)
+    guard status == errSecItemNotFound else { finish(status) }
+    finish(SecItemAdd(base.merging(changes) { _, new in new } as CFDictionary, nil))
 case "delete":
     let status = SecItemDelete(base as CFDictionary)
     finish(status == errSecItemNotFound ? errSecSuccess : status)

@@ -6,9 +6,9 @@ use it.
 ## What it does not protect against
 
 - **It is not Face ID.** It uses an ordinary camera image: no depth or infrared sensor, no Secure Enclave
-  matching. A match needs the same face on 3 frames plus a blink or a small head turn whose landmarks move like a 3D face rather than a flat picture, and clipped glare on
-  the face, or a phone or tablet outline around it, fails the scan. That stops a still photo and an obvious screen held
-  up, but **a video of you (for example on a screen too close to show its edges) or a good mask can pass.** On public LFW photos (one image
+  matching. A match needs 3 consecutive clean matches plus a blink or a head turn whose landmarks move like a 3D face.
+  A screen cue resets the matching streak and liveness. Three frames with the same cue (clipped glare or a device
+  outline) end the scan. These checks are not proof of a live person: **a video of you or a good mask can pass.** On public LFW photos (one image
   against one), no stranger in the 6,000 standard pairs reached the 0.45 match threshold, and over 16.5 million pairs
   of different names only twins, sisters, label errors and one unclear pair did ([MODEL.md](apps/CamFace/model/MODEL.md#measured-on-lfw)).
   That is not a false-accept rate for your camera and room. **A twin or a close relative may pass.**
@@ -33,7 +33,7 @@ shared or managed Macs, or to protect anything that matters more than your conve
   bundle identifier and version) are checked.
 - The scan uses the Mac's own camera (or else a USB camera or Continuity Camera), never a virtual camera that
   could play a video into it.
-- No images are stored. The log holds events, counts and scores only.
+- No images are stored. The log holds events, counts, scores and elapsed timings only.
 
 ## Reporting a vulnerability
 

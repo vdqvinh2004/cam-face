@@ -37,7 +37,7 @@ against pinned hashes.
 
 - **Enrollment:** a Face ID-style ring of about 11 embeddings. No images are kept.
 - **Scan:** starts on wake, lid open, or input at the Lock Screen after a manual lock; runs 5–30 s (12 s default).
-- **Match:** the face nearest the centre scores ≥ 0.45 on 3 frames, plus a liveness cue: a blink, or a head turn
+- **Match:** the face nearest the centre scores ≥ 0.45 on 3 consecutive clean frames, plus a liveness cue: a blink, or a head turn
   (12° of Vision yaw) in which a homography fitted to eyes, brows and lips leaves the nose off the plane, as a flat
   photo or screen cannot. Clumped glass glare, or a device held up to the camera, on 3 frames refuses the scan.
   Thresholds are uncalibrated: this stops a still photo and an obvious phone or tablet, not a good video or a mask.
@@ -100,7 +100,7 @@ To stop, turn off **Unlock with your face** or quit CamFace. Your password still
 
 - No images are stored. Face samples (vectors) and the password live in the login Keychain, reached only through the
   bundled `CamFaceVault` helper.
-- The log (`~/Library/Logs/cam-face.log`) holds events and scores only.
+- The log (`~/Library/Logs/cam-face.log`) holds events, counts, scores and elapsed timings only.
 - Network use: the update check, an update you start and the one-time model download, all to github.com.
 
 ## Build from source

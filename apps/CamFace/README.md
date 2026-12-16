@@ -14,7 +14,8 @@ login password as key events sent to this session's `loginwindow`. Read [SECURIT
    - Apple Vision finds faces and landmarks; only the face nearest the centre is used;
    - five-point alignment;
    - FaceLiVTv2-S FP32 Core ML ([model/MODEL.md](model/MODEL.md), CC BY-SA 4.0);
-   - a Face ID-style ring enrollment that stores about 11 samples.
+   - a ring enrollment that saves 11 samples only after the ring is complete. Stop, timeout or lock
+     leaves the previous enrollment in place. The helper updates an existing Keychain item in place.
 2. **Storage.** The gallery and the login password live in the login Keychain, reached only through
    the `CamFaceVault` helper: service
    `local.camface.app`, accounts `face-gallery` and `login-password`. The password is checked with
@@ -26,12 +27,13 @@ login password as key events sent to this session's `loginwindow`. Read [SECURIT
    camera when they lock and walk away. Input starts at most one scan per lock or wake: after a scan
    fails, the keys the owner types for the password do not start another one. The scan time is set in **Settings → Unlock → Face
    scan time**: 5, 8, 12 (default), 20 or 30 s. The episode window is the scan time plus 3 s.
-4. **Match.** A match needs a score ≥ 0.45 on 3 frames, plus a liveness cue: a blink, or a head
+4. **Match.** A match needs a score ≥ 0.45 on at least 3 consecutive clean frames, plus a liveness cue: a blink, or a head
    turn that proves depth: after at least
    12° of Vision yaw, a homography fitted to the eyes, brows and lips must leave the nose well off that plane
    compared with the eyes' own jitter, in one direction, and the nose offset must track the yaw (`depth=`,
    `pose_frames=` in Activity). A photo or screen stays on its plane however it is tilted. A match without that cue counts as `nomatch`. The scan follows the face nearest the centre; if that
-   switches to another face, liveness starts over (landmarks of two faces differ like depth). Two deny cues
+   switches to another face, the score falls below threshold, a frame is rejected, or a screen cue appears,
+   the streak and liveness start over. `hits` still counts all matching frames for diagnostics. Two deny cues
    end the scan as `nomatch` once either is seen on 3 frames: clipped glare in one clump on the cheeks or
    lower forehead (the eye band is skipped, since glasses reflect the screen), and a rectangle that holds the
    face and is 1.5–8 times its area (a phone or tablet held up). The sheen cue (a tinted reflection) was dropped in 1.4.2: real faces measured 0.06–0.11 and a phone
@@ -51,7 +53,8 @@ login password as key events sent to this session's `loginwindow`. Read [SECURIT
    pauses. A `com.apple.screenIsUnlocked` notification confirms the unlock.
    While scanning, a separate Face ID badge shows at the top centre of the Lock Screen, 10 pt below
    the notch. It is kept apart from the notch, which is left free. It reads
-   "Scanning", then "Recognized" or "No match" / "No face seen" / "Password needed" (in the app language). Drawing above
+   "Scanning" and gives short hints for framing, distance, lighting and blinking, then shows "Recognized" or
+   "No match" / "No face seen" / "Password needed" (in the app language). Drawing above
    the Lock Screen needs a private SkyLight space (no public API exists). The badge never takes focus or
    mouse input. `APP_READY … lock_badge=false` means the space could not be created; unlocking still works.
 6. **Safety pause.** Face unlock pauses until the owner unlocks once with the password, in any of
@@ -99,14 +102,16 @@ The icon is `icon/AppIcon.icon` (Icon Composer format): an orange (cam) with the
 (Light) and night-with-stars (Dark) tiles as CamLid. `swift icon/make-app-icon.swift icon` draws it, with the peel,
 leaf and tiles copied from CamLid's icon script. `build.sh` compiles it with `actool`.
 
-The log is `~/Library/Logs/cam-face.log`. It holds events, counts and scores only: no images,
-vectors or password. Settings live in UserDefaults `local.camface.app`: `enabled`, `guard` (the
-pause state) and `boot`.
+The log is `~/Library/Logs/cam-face.log`. It holds events, counts, scores and elapsed timings only: no images,
+vectors or password. In `EPISODE_RESULT`, `camera_ms`, `first_frame_ms` and `first_hit_ms` are measured from the
+camera start request, including queue wait. `stop_ms` is camera shutdown time and `elapsed_ms` is the whole scan
+through the result callback, before password delivery. A dash means the scan did not reach that stage.
+Settings live in UserDefaults `local.camface.app`: `enabled`, `guard` (the pause state) and `boot`.
 
 ## Build and install
 
 ```sh
-sh apps/CamFace/build.sh --install   # self-test (63 checks incl. model fixture), sign, copy to ~/Applications
+sh apps/CamFace/build.sh --install   # self-test including all 8 model fixtures, sign, copy to ~/Applications
 ```
 
 `build.sh` fetches and checks the model (`model/fetch.sh`), builds the SwiftPM package (`Package.swift`, with
@@ -136,8 +141,22 @@ shell. `CamFace --vault-probe` reports whether the items exist without reading t
 6. Press **Lock Screen to Try** (menu or Settings → Unlock; or Control-Command-Q). Wait about 3 s, tap Shift or move the
    mouse, then look at the camera and blink.
 
-Control rounds to run after that: cover the camera, show a photo on a phone, and let another person
-try. Each round should stay locked, and the third `nomatch` should pause face unlock.
+### Measuring presentation errors without unlocking
+
+Use **Test Recognition**, not Lock Screen, with consenting participants. Count each entire trial once,
+including timeouts. Use the same trial plan before and after, covering different lights and displays.
+Record only opaque IDs and the terminal `TEST_END` result, never media or credentials. Keep the CSV
+outside the repo. Header: `split,person,display,light,kind,outcome`. Use `tune` or `test`, a participant ID,
+a display ID (`-` for none), a lighting label, `owner|stranger|photo|video`, and `match|nomatch|unavailable`.
+Keep participants and displays disjoint between tuning and held-out tests. For an owner-only check without
+calibration use just `test`; results then apply to that setup only. Run from the repository root:
+
+```sh
+python3 -B specs/003-cam-face/check_presentations.py /path/to/trials.csv
+```
+
+Compare held-out owner non-acceptances and stranger/photo/video acceptances separately. Unavailable
+trials are counted and displayed. Synthetic tests check policy, not accuracy against real videos.
 
 ## Releases
 

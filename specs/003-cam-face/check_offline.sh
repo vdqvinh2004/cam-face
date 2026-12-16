@@ -5,6 +5,7 @@ cd "$(dirname "$0")/../.."
 
 failed=0
 python3 -B specs/003-cam-face/check_delivery_model.py || failed=1
+python3 -B specs/003-cam-face/check_presentations.py --self-test || failed=1
 
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/camface-offline.XXXXXXXX")
 trap 'rm -f "$scratch/witness"; rmdir "$scratch"' EXIT

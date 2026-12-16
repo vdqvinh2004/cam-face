@@ -15,8 +15,8 @@ downloads it, and the app downloads it on first launch, from the `model-1` relea
 - **No FP16.** The FP16 export (9.6 MB instead of 18.8 MB) failed 8/8 reference fixtures: its minimum
   cosine was 0.975–0.990, below the required 0.9999.
 - **`fixtures/`.** It holds `input-N.f32` and `reference-N.f32` pairs: synthetic inputs (no real faces) and
-  their PyTorch reference embeddings. The CamFace self-test checks that pair 0 still reproduces its
-  reference (cosine > 0.999).
+  their PyTorch reference embeddings. The CamFace self-test checks all eight pairs against their
+  references (cosine > 0.9999).
 
 ## Measured on LFW
 

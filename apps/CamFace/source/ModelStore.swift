@@ -47,13 +47,13 @@ enum ModelStore {
         configuration.httpCookieStorage = nil
         configuration.urlCredentialStorage = nil
         configuration.timeoutIntervalForRequest = 60
-        guard let (data, response) = try? await URLSession(configuration: configuration).data(from: download),
-              (response as? HTTPURLResponse)?.statusCode == 200, data.count < 40_000_000 else { throw Failure.download }
-        let work = FileManager.default.temporaryDirectory.appendingPathComponent("cam-face-model-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: work) }
-        try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
-        let zip = work.appendingPathComponent("model.zip")
-        try data.write(to: zip)
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        guard let (zip, response) = try? await session.download(from: download) else { throw Failure.download }
+        defer { try? FileManager.default.removeItem(at: zip) }
+        guard (response as? HTTPURLResponse)?.statusCode == 200,
+              let bytes = try zip.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+              (1..<40_000_000).contains(bytes) else { throw Failure.download }
         try install(from: zip)
     }
 

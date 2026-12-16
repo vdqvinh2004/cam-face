@@ -42,12 +42,12 @@ import SwiftUI
     var enabled: Bool {
         didSet {
             UserDefaults.standard.set(enabled, forKey: "enabled")
-            if !enabled { cancelEpisode("disabled") }
+            if !enabled { cancelEpisode("disabled") } else { updateActivityTimer() }
         }
     }
 
     /// The face model is in the app or installed and matches its pinned hashes (ModelStore).
-    private(set) var modelReady = ModelStore.current() != nil
+    private(set) var modelReady = false
     private(set) var modelBusy = false
     private(set) var modelMessage: String?
     /// Settings › General › Show in menu bar. Off: no icon; opening CamFace again shows Settings.
@@ -86,6 +86,8 @@ import SwiftUI
     @ObservationIgnored private let hud = LockScreenHUD()
     @ObservationIgnored private var tokens: [NSObjectProtocol] = []
     @ObservationIgnored private var timer: Timer?
+    @ObservationIgnored private var pendingWake: Task<Void, Never>?
+    @ObservationIgnored private var enrollmentCancelled = false
     /// Opens Settings at a pane; set by the menu bar (`AppDelegate`).
     @ObservationIgnored var showSettings: (SettingsPane) -> Void = { _ in }
     @ObservationIgnored private var lockedAt: UInt64 = 0
@@ -148,8 +150,14 @@ import SwiftUI
         tokens.append(NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { self.refresh() }
         })
-        timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in
-            MainActor.assumeIsolated { self.tick() }
+    }
+
+    private func updateActivityTimer() {
+        let needed = locked && activityArmed && ready && limits.paused == nil && !policy.active && !busy
+        guard needed else { timer?.invalidate(); timer = nil; return }
+        guard timer == nil else { return }
+        timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.tick() }
         }
     }
 
@@ -160,6 +168,7 @@ import SwiftUI
         passwordSaved = SecretStore.password.exists()
         if !modelReady { modelReady = ModelStore.current() != nil }
         updates.refreshSafety()
+        updateActivityTimer()
         // Keep the owner's choice: `ready` already waits for setup, and an update once briefly failed a check and
         // switched face unlock off for good (2026-12-11). Removing the face or password turns it off on purpose.
     }
@@ -174,14 +183,28 @@ import SwiftUI
                      finished: @escaping @MainActor @Sendable (CameraOutcome) -> Void) {
         self.activity = activity
         boxes = []; marker = nil; score = nil; covered = []; centerCount = 0
-        faceCamera.start(mode, seconds: seconds, ready: { box in
+        let ready: @Sendable (SessionBox) -> Void = { box in
             Task { @MainActor in if self.activity != .idle { self.session = box } }
-        }, report: { report in
+        }
+        let report: @Sendable (FrameReport) -> Void = { report in
             Task { @MainActor in self.apply(report) }
-        }, finished: { outcome in
+        }
+        let preview = activity != .unlocking
+        let id = policy.episode
+        let hint: @Sendable (ScanGuidance.Hint) -> Void = { hint in
+            Task { @MainActor in
+                guard self.locked, self.activity == .unlocking, self.policy.episode == id,
+                      self.policy.state == .recognizing else { return }
+                self.hud.show(.guidance(hint))
+            }
+        }
+        updateActivityTimer()
+        faceCamera.start(mode, seconds: seconds, ready: preview ? ready : nil, report: preview ? report : nil,
+                         hint: preview ? nil : hint, finished: { outcome in
             Task { @MainActor in
                 self.activity = .idle; self.session = nil; self.boxes = []; self.marker = nil
                 finished(outcome)
+                self.updateActivityTimer()
             }
         })
     }
@@ -199,16 +222,16 @@ import SwiftUI
     func enroll() {
         guard !busy, cameraAllowed, !locked else { return }
         message = tr("Look straight at the camera…")
+        enrollmentCancelled = false
         record("ENROLL_START")
         run(.enroll, .enrolling, seconds: 45) { [self] outcome in
-            let saved = outcome.gallery.map { SecretStore.gallery.save(GalleryCodec.encode($0)) } ?? false
-            if saved, let new = outcome.gallery {
+            let candidate = enrollmentCancelled || locked ? nil : outcome.gallery
+            let saved = candidate.map { SecretStore.gallery.save(GalleryCodec.encode($0)) } ?? false
+            if saved, let new = candidate {
                 gallery = new; sampleCount = new.count
-                message = outcome.reason == "enrollment_complete"
-                    ? trf("Face enrolled (%lld samples, stored in the Keychain).", new.count)
-                    : trf("Partly enrolled (%lld%% of the ring). Enroll again to complete the ring.", Int(outcome.coverage*100))
+                message = trf("Face enrolled (%lld samples, stored in the Keychain).", new.count)
             } else {
-                message = outcome.gallery == nil ? tr("Enrollment didn’t finish. It needs at least 3 samples looking straight ahead.")
+                message = candidate == nil ? tr("Enrollment stopped. Complete the ring to save a new face.")
                     : tr("The samples couldn’t be saved to the Keychain.")
             }
             record("ENROLL_END reason=\(outcome.reason) samples=\(outcome.gallery?.count ?? 0) ring=\(Int(outcome.coverage*100))% missing_directions=\(outcome.missingSectors) saved=\(saved) rejected=\(Self.counts(outcome.rejected))")
@@ -229,7 +252,10 @@ import SwiftUI
         }
     }
 
-    func stop() { faceCamera.stop("user_stop") }
+    func stop() {
+        if activity == .enrolling { enrollmentCancelled = true }
+        faceCamera.stop("user_stop")
+    }
 
     func forget() {
         guard !busy else { return }
@@ -290,6 +316,7 @@ import SwiftUI
             modelBusy = false
             modelReady = ModelStore.current() != nil
             modelMessage = modelReady ? tr("The face model is installed and checked.") : Self.modelFailureText(failure)
+            updateActivityTimer()
             record("MODEL_DOWNLOAD_END ready=\(modelReady) failure=\(failure ?? "none")")
         }
     }
@@ -313,6 +340,7 @@ import SwiftUI
 
     private func screenLocked() {
         locked = true; lockedAt = uptime(); activityArmed = true
+        if activity == .enrolling { enrollmentCancelled = true }
         if activity == .enrolling || activity == .testing { faceCamera.stop("locked") }
         refresh()
         record("LOCKED ready=\(ready) paused=\(limits.paused?.rawValue ?? "no")")
@@ -332,10 +360,15 @@ import SwiftUI
         // A wake is a fresh approach to the Mac; a wake during a running scan is not.
         guard !policy.active, activity == .idle else { return }
         activityArmed = true
-        // Give the Lock Screen and the camera a moment after the display comes back.
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(700))
-            startEpisode("wake")
+        updateActivityTimer()
+        scheduleWake("wake", after: .milliseconds(700))
+    }
+
+    private func scheduleWake(_ trigger: String, after delay: Duration) {
+        pendingWake?.cancel()
+        pendingWake = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: delay) } catch { return }
+            self?.startEpisode(trigger)
         }
     }
 
@@ -351,13 +384,13 @@ import SwiftUI
             sync(); return
         }
         activityArmed = false
-        record("EPISODE_START id=\(id) trigger=\(trigger)")
-        hud.show(.scanning)
-        sync()
+        pendingWake?.cancel(); pendingWake = nil
+        let startedAt = uptime()
+        // Start the camera queue before constructing the badge or writing to disk.
         // The episode window adds 3 s to the scan time for preflight and typing.
         run(.compare(gallery), .unlocking, seconds: Double(scanSeconds)) { [self] outcome in
             lastEnd = uptime()
-            record("EPISODE_RESULT id=\(id) \(Self.summary(outcome))")
+            record("EPISODE_RESULT id=\(id) \(Self.summary(outcome)) elapsed_ms=\((lastEnd - startedAt)/1_000_000) \(outcome.timing.summary)")
             switch outcome.decision {
             case .match: hud.show(.matched); submit(id)
             case .nomatch:
@@ -369,11 +402,8 @@ import SwiftUI
             case .unavailable:
                 policy.unavailable(episode: id)
                 // Right after a wake the camera can still be starting: try once more.
-                if trigger == "wake", outcome.reason.hasPrefix("camera") {
-                    Task { @MainActor in
-                        try? await Task.sleep(for: .seconds(1))
-                        startEpisode("wake-retry")
-                    }
+                if trigger == "wake", policy.state == .unavailable, outcome.reason.hasPrefix("camera") {
+                    scheduleWake("wake-retry", after: .seconds(1))
                 }
             }
             switch policy.state {
@@ -385,6 +415,9 @@ import SwiftUI
             }
             sync()
         }
+        record("EPISODE_START id=\(id) trigger=\(trigger)")
+        hud.show(.scanning)
+        sync()
     }
 
     private func submit(_ id: UInt64) {
@@ -401,7 +434,9 @@ import SwiftUI
             policy.submissionTimedOut(episode: id)
             record("PASSWORD_UNAVAILABLE id=\(id) status=\(status)"); return
         }
-        let (outcome, fieldReady) = KeyDelivery.type(secret) { KeyDelivery.lockScreenCheck(reference) }
+        let (outcome, fieldReady) = KeyDelivery.type(secret) {
+            KeyDelivery.lockScreenCheck(reference, current: SessionSnapshot.current())
+        }
         if case .refused(_, let at) = outcome {
             // Stopped before Return. Pause only if part of the password may sit in the field.
             policy.submissionTimedOut(episode: id)
@@ -425,7 +460,9 @@ import SwiftUI
     }
 
     private func screenUnlocked() {
-        locked = false
+        locked = false; activityArmed = false
+        pendingWake?.cancel(); pendingWake = nil
+        updateActivityTimer()
         let before = policy.state
         policy.unlocked()
         if activity == .unlocking { faceCamera.stop("unlocked") }
@@ -450,6 +487,12 @@ import SwiftUI
     }
 
     private func cancelEpisode(_ reason: String) {
+        activityArmed = false
+        pendingWake?.cancel(); pendingWake = nil
+        updateActivityTimer()
+        if activity == .enrolling && (reason == "display-sleep" || reason == "session-resigned") {
+            enrollmentCancelled = true; faceCamera.stop(reason)
+        }
         let before = policy.state
         policy.cancel()
         if activity == .unlocking { faceCamera.stop(reason) }
@@ -468,7 +511,10 @@ import SwiftUI
         UserDefaults.standard.set(try? JSONEncoder().encode(limits), forKey: "guard")
     }
 
-    private func sync() { episodeText = policy.state.rawValue }
+    private func sync() {
+        episodeText = policy.state.rawValue
+        updateActivityTimer()
+    }
 
     // MARK: Log (events, counts and scores only: no images, vectors or secrets)
 
@@ -525,6 +571,15 @@ enum SelfTest {
         var passed = 0, failed = 0
         func check(_ ok: Bool, _ name: String) { if ok { passed += 1 } else { failed += 1; print("FAIL \(name)") } }
 
+        // Scan timings contain only elapsed time and retain the first frame and hit.
+        var timing = CameraTiming(start: 1_000_000)
+        check(timing.summary == "camera_ms=- first_frame_ms=- first_hit_ms=- stop_ms=-", "timing-missing-stages")
+        timing.cameraReady(at: 21_000_000)
+        timing.frame(at: 46_000_000); timing.frame(at: 96_000_000)
+        timing.hit(at: 106_000_000); timing.hit(at: 156_000_000)
+        timing.stopped(from: 161_000_000, to: 166_000_000)
+        check(timing.summary == "camera_ms=20 first_frame_ms=45 first_hit_ms=105 stop_ms=5", "timing-firsts-and-stop")
+
         // Alignment
         let identity = FaceMath.fit(FaceMath.template)!
         check(abs(identity.a - 1) < 1e-9 && abs(identity.b) < 1e-9 && abs(identity.tx) < 1e-6, "fit-identity")
@@ -558,6 +613,7 @@ enum SelfTest {
         check(e.add(vector(1), h: 0, v: 0.6) == .differentFace, "enroll-center-stranger")
         _ = e.add(vector(0, noise: 0.2), h: 0.02, v: 0.61); _ = e.add(vector(0, noise: 0.15), h: -0.02, v: 0.59)
         check(e.centerDone && abs((e.baseline ?? 0) - 0.6) < 1e-9 && e.coverage == 0, "enroll-baseline")
+        check(e.completedGallery(reason: "enrollment_complete") == nil, "enroll-never-save-partial")
         check(e.add(vector(0, noise: 0.5), h: 0.1, v: 0.6) == .turnMore, "enroll-turn-more")
         check(e.add(vector(1), h: -0.3, v: 0.6) == .differentFace && e.coverage == 0, "enroll-side-stranger")
         check(e.add(vector(0, noise: 0.5), h: -0.3, v: 0.6) == .accepted && e.covered[0] && e.covered[1] && e.covered[59], "enroll-right")
@@ -566,7 +622,12 @@ enum SelfTest {
             let a = degrees*Double.pi/180, x = 1.2*cos(a), y = 1.2*sin(a)
             _ = e.add(vector(0, noise: 0.4), h: -x*0.20, v: 0.6 - y*(y >= 0 ? 0.08 : 0.10))
         }
-        check(e.complete && e.coverage == 1 && e.gallery.count == 11, "enroll-circle-complete")
+        check(e.complete && e.coverage == 1 && e.completedGallery(reason: "enrollment_complete")?.count == 11, "enroll-circle-complete")
+        check(["locked", "deadline", "user_stop", "display-sleep"].allSatisfy { e.completedGallery(reason: $0) == nil }, "enroll-interrupted-keeps-gallery")
+        var guide = ScanGuidance()
+        check(guide.change(to: .center) == nil && guide.change(to: .lighting) == nil && guide.change(to: .lighting) == nil
+              && guide.change(to: .lighting) == nil && guide.change(to: .lighting) == .lighting
+              && guide.change(to: .lighting) == nil && guide.change(to: .blink) == .blink, "guidance-stable-changes-only")
 
         // Liveness: a still photo (landmark jitter only) must not pass; a blink or a head turn must.
         var still = Liveness()
@@ -627,12 +688,18 @@ enum SelfTest {
 
         // Decision
         var p = MatchPolicy()
-        check(!p.add(0.5) && !p.add(0.2) && !p.add(0.46) && p.add(0.9), "policy-three-hits")
-        check(!p.accepted && p.decision(cancelled: false) == .unavailable, "policy-match-needs-liveness")
+        for _ in 0..<3 { p.spoof.add(glare: false, device: false) }
+        check(!p.add(0.5) && !p.add(0.2) && !p.add(0.46) && !p.add(0.9) && p.add(0.8), "policy-three-continuous-hits")
+        check(!p.accepted && p.decision(cancelled: false) == .nomatch, "policy-match-needs-liveness")
         var photo = p; _ = photo.add(0.9)
         check(photo.decision(cancelled: false) == .nomatch, "policy-still-match-counts-as-nomatch")
         p.liveness = blink
         check(p.accepted && p.decision(cancelled: false) == .match, "policy-match-live")
+        check(p.decision(cancelled: true) == .unavailable, "cancelled-match-never-accepted")
+        var switched = p; switched.resetFace()
+        check(!switched.matched && !switched.liveness.live && !switched.accepted, "switch-clears-identity-and-liveness")
+        var interrupted = p; _ = interrupted.add(0.1)
+        check(!interrupted.accepted && !interrupted.liveness.live, "identity-gap-resets-liveness")
         var q = MatchPolicy()
         for _ in 0..<5 { _ = q.add(0.3) }
         check(q.decision(cancelled: false) == .nomatch && q.decision(cancelled: true) == .unavailable, "policy-nomatch")
@@ -642,7 +709,10 @@ enum SelfTest {
         // Spoof cues: either on 3 frames fails the scan, even after a live match.
         var spoofed = p
         spoofed.spoof.add(glare: true, device: false); spoofed.spoof.add(glare: true, device: false)
-        check(spoofed.accepted && spoofed.spoof.denied == nil, "spoof-needs-three-frames")
+        check(!spoofed.accepted && spoofed.spoof.denied == nil, "pending-screen-evidence-blocks-early-match")
+        var replay = p; replay.spoof.add(glare: false, device: true); _ = replay.add(0.9)
+        for _ in 0..<3 { replay.spoof.add(glare: false, device: false); _ = replay.add(0.9) }
+        check(!replay.accepted && replay.matched && !replay.liveness.live, "screen-cue-requires-fresh-liveness")
         spoofed.spoof.add(glare: true, device: false)
         check(!spoofed.accepted && spoofed.spoof.denied == "glare" && spoofed.decision(cancelled: true) == .nomatch, "spoof-glare-denies")
         var held = SpoofCues()
@@ -748,7 +818,12 @@ enum SelfTest {
         pressed = []
         check(KeyDelivery.deliver(keys, allowed: { nil }) { pressed.append($0); return true }.outcome == .sent && pressed == keys, "delivery-all-keys")
         check(KeyDelivery.loginWindow() != nil, "delivery-loginwindow-found")
-        check(KeyDelivery.lockScreenCheck(SessionSnapshot.current() ?? s) != nil, "delivery-refused-while-unlocked")
+        let unlocked = SessionSnapshot(uid: s.uid, audit: s.audit, onConsole: true, locked: false)
+        let changed = SessionSnapshot(uid: s.uid, audit: s.audit + 1, onConsole: true, locked: true)
+        check(KeyDelivery.lockScreenCheck(s, current: unlocked) == "not_locked", "delivery-refused-while-unlocked")
+        check(KeyDelivery.lockScreenCheck(s, current: changed) == "session_changed", "delivery-refused-after-session-change")
+        check(KeyDelivery.lockScreenCheck(s, current: nil) == "session_changed", "delivery-refused-without-snapshot")
+        check(KeyDelivery.lockScreenCheck(s, current: s) == nil, "delivery-same-session-still-locked")
 
         check(!SecretStore.password.exists() && SecretStore.password.read().status == errSecNotAvailable, "vault-absent-outside-bundle")
 
@@ -791,9 +866,11 @@ enum SelfTest {
                     let data = try Data(contentsOf: URL(fileURLWithPath: fixtures).appendingPathComponent(name))
                     return data.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
                 }
-                let input = try floats("input-0.f32"), reference = FaceMath.normalized(try floats("reference-0.f32"))!
-                let output = try model.embed(input)
-                check(output.map { FaceMath.cosine($0, reference) > 0.999 } ?? false, "model-fixture-agreement")
+                for i in 0..<8 {
+                    let input = try floats("input-\(i).f32"), reference = FaceMath.normalized(try floats("reference-\(i).f32"))
+                    let output = try model.embed(input)
+                    check(output.map { FaceMath.cosine($0, reference ?? []) > 0.9999 } ?? false, "model-fixture-\(i)-agreement")
+                }
             } catch { check(false, "model-load \(error)") }
         } else { check(false, "model-path-missing") }
 

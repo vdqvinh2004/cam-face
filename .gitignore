@@ -36,6 +36,7 @@
 /specs/003-cam-face/*
 !/specs/003-cam-face/check_offline.sh
 !/specs/003-cam-face/check_delivery_model.py
+!/specs/003-cam-face/check_presentations.py
 !/specs/003-cam-face/witness/
 
 .DS_Store

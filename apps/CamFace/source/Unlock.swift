@@ -299,9 +299,9 @@ enum KeyDelivery {
     }
 
     /// Delivery is allowed only while the same owner session is still locked.
-    static func lockScreenCheck(_ reference: SessionSnapshot) -> String? {
-        guard let now = SessionSnapshot.current(), now.sameOwner(as: reference) else { return "session_changed" }
-        return now.locked ? nil : "not_locked"
+    static func lockScreenCheck(_ reference: SessionSnapshot, current: SessionSnapshot?) -> String? {
+        guard let current, current.sameOwner(as: reference) else { return "session_changed" }
+        return current.locked ? nil : "not_locked"
     }
 }
 

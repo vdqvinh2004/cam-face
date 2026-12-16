@@ -62,7 +62,9 @@ enum FaceMath {
         return zip(a, b).reduce(0) { $0 + $1.0*$1.1 }
     }
 
-    static func best(_ v: [Float], gallery: [[Float]]) -> Float { gallery.map { cosine(v, $0) }.max() ?? -1 }
+    static func best(_ v: [Float], gallery: [[Float]]) -> Float {
+        gallery.lazy.map { cosine(v, $0) }.max() ?? -1
+    }
 
     /// Head turn from landmarks, in eye distances: h = nose offset from the eye midpoint along x
     /// (image coordinates), v = nose drop below the eye line.
@@ -87,21 +89,24 @@ enum FaceMath {
         let nb = b.map { FacePoint(x: ($0.x - tb.cx)/tb.s, y: ($0.y - tb.cy)/tb.s) }
         func solve(_ weights: [Double]) -> [Double]? {
             // Normal equations for h11…h32 (h33 = 1), augmented, then Gauss–Jordan with pivoting.
-            var m = [[Double]](repeating: [Double](repeating: 0, count: 9), count: 8)
+            var m = [Double](repeating: 0, count: 8*9)
             for ((p, q), w) in zip(zip(na, nb), weights) where w > 0 {
                 for r in [[p.x, p.y, 1, 0, 0, 0, -p.x*q.x, -p.y*q.x, q.x], [0, 0, 0, p.x, p.y, 1, -p.x*q.y, -p.y*q.y, q.y]] {
-                    for i in 0..<8 { for j in 0..<9 { m[i][j] += w*r[i]*r[j] } }
+                    for i in 0..<8 where r[i] != 0 {
+                        let factor = w*r[i]
+                        for j in 0..<9 { m[i*9+j] += factor*r[j] }
+                    }
                 }
             }
             for c in 0..<8 {
-                guard let pivot = (c..<8).max(by: { abs(m[$0][c]) < abs(m[$1][c]) }), abs(m[pivot][c]) > 1e-12 else { return nil }
-                m.swapAt(c, pivot)
+                guard let pivot = (c..<8).max(by: { abs(m[$0*9+c]) < abs(m[$1*9+c]) }), abs(m[pivot*9+c]) > 1e-12 else { return nil }
+                if pivot != c { for j in 0..<9 { m.swapAt(c*9+j, pivot*9+j) } }
                 for r in 0..<8 where r != c {
-                    let f = m[r][c]/m[c][c]
-                    for j in c..<9 { m[r][j] -= f*m[c][j] }
+                    let f = m[r*9+c]/m[c*9+c]
+                    for j in c..<9 { m[r*9+j] -= f*m[c*9+j] }
                 }
             }
-            return (0..<8).map { m[$0][8]/m[$0][$0] }
+            return (0..<8).map { m[$0*9+8]/m[$0*9+$0] }
         }
         func apply(_ h: [Double], _ p: FacePoint) -> FacePoint {
             let w = h[6]*p.x + h[7]*p.y + 1
@@ -189,6 +194,9 @@ struct Enrollment: Sendable {
     var missingSectors: Int { sectorSamples.filter { $0 == nil }.count }
     var complete: Bool { centerDone && missingSectors == 0 && coverage >= Self.completeCoverage }
     var gallery: [[Float]] { center + sectorSamples.compactMap { $0 } }
+    func completedGallery(reason: String) -> [[Float]]? {
+        reason == "enrollment_complete" && complete ? gallery : nil
+    }
 
     /// Screen direction in the mirrored preview: x > 0 = the person's right, y > 0 = up.
     func marker(h: Double, v: Double) -> (x: Double, y: Double) { (-h, -(v - (baseline ?? v))) }
@@ -277,7 +285,8 @@ struct Liveness: Sendable {
     }
 
     private mutating func addDepth(h: Double, shape: FaceShape) {
-        recent = Array((recent + [(h, shape)]).suffix(Self.window))
+        if recent.count == Self.window { recent.removeFirst() }
+        recent.append((h, shape))
         let posed = recent.compactMap { r in r.shape.yaw.map { (h: r.h, yaw: $0) } }
         yawSeen = yawSeen || posed.count >= 3
         let hs = recent.map(\.h)
@@ -303,11 +312,11 @@ struct Liveness: Sendable {
         var excess: [(Double, Double)] = [], coherence: [(Double, Double)] = []
         for (i, j, weight) in pairs {
             let a = shapes[i], b = shapes[j]
-            guard a.fit.count == b.fit.count, a.probe.count == b.probe.count, a.probe.count >= 2, b.eyeDistance > 0,
-                  let map = FaceMath.homography(a.fit, b.fit) else { continue }
+            guard a.fit.count >= 6, a.fit.count == b.fit.count, a.probe.count == b.probe.count,
+                  a.probe.count >= 2, b.eyeDistance > 0 else { continue }
             let iod = b.eyeDistance
-            let motion = zip(a.fit, b.fit).map { hypot($1.x - $0.x, $1.y - $0.y) }.reduce(0, +)/(Double(a.fit.count)*iod)
-            guard motion >= motionGate else { continue }
+            let motion = zip(a.fit, b.fit).reduce(0.0) { $0 + hypot($1.1.x - $1.0.x, $1.1.y - $1.0.y) }/(Double(a.fit.count)*iod)
+            guard motion >= motionGate, let map = FaceMath.homography(a.fit, b.fit) else { continue }
             let noise = FaceMath.median(zip(a.fit.prefix(b.eyeCount), b.fit.prefix(b.eyeCount))
                 .map { hypot($1.x - map($0).x, $1.y - map($0).y)/iod })
             let vectors = zip(a.probe, b.probe).map { (($1.x - map($0).x)/iod, ($1.y - map($0).y)/iod) }
@@ -343,9 +352,10 @@ struct SpoofCues: Sendable {
     /// and the share of them in one clump: glass glare is one sheet, skin shine is small scattered spots.
     static let glareShare = 0.03, glareClump = 0.5
     private(set) var glareFrames = 0, deviceFrames = 0, moireValues: [Double] = []
-
+    private(set) var cleanFrames = 0
     /// `moire` is logged only (2026-12-11), until real faces and real screens set a threshold.
     mutating func add(glare: Bool, moire: Double? = nil, device: Bool) {
+        cleanFrames = glare || device ? 0 : cleanFrames + 1
         if glare { glareFrames += 1 }
         if let moire { moireValues.append(moire) }
         if device { deviceFrames += 1 }
@@ -358,16 +368,35 @@ struct SpoofCues: Sendable {
         moireValues.isEmpty ? "" : String(format: "moire=%.1f/%.1f", FaceMath.median(moireValues), moireValues.max() ?? 0)
     }
 
+    // The window and bin membership depend only on the fixed 64×64 sampling grid.
+    private static let hann = (0..<64).map { Float(0.5 - 0.5*cos(2*Double.pi*Double($0)/63)) }
+    private static let rings: [[Int]] = {
+        var bins = [[Int]](repeating: [], count: 32)
+        for v in 0..<64 {
+            for u in 0..<64 {
+                let x = min(u, 64-u), y = min(v, 64-v)
+                let ring = Int(hypot(Double(x), Double(y)))
+                if ring >= 8, ring < 32, x > 1, y > 1 { bins[ring].append(v*64+u) }
+            }
+        }
+        return bins.filter { !$0.isEmpty }
+    }()
+
+    final class Spectrum {
+        let setup = vDSP_create_fftsetup(6, FFTRadix(kFFTRadix2))
+        deinit { if let setup { vDSP_destroy_fftsetup(setup) } }
+    }
+
     /// Screen moiré (Patel, Han, Jain): a screen's pixel grid beating against the camera's puts a few sharp peaks in
     /// the spectrum of the face, where skin spreads its energy. Taken from a 64-px grey square at the face centre in
     /// camera pixels (the aligned crop is resampled, which would blur it). Returns the strongest mid/high-frequency bin
     /// over the median of its own frequency ring, so the natural fall-off of image energy does not count as a peak.
-    static func moire(bgra: UnsafeRawBufferPointer, width: Int, height: Int, rowBytes: Int, face: CGRect) -> Double {
+    static func moire(bgra: UnsafeRawBufferPointer, width: Int, height: Int, rowBytes: Int, face: CGRect,
+                      spectrum: Spectrum = Spectrum()) -> Double {
         let n = 64, log2n: vDSP_Length = 6
         let x0 = Int(Double(face.midX)*Double(width)) - n/2, y0 = Int((1 - Double(face.midY))*Double(height)) - n/2
         guard x0 >= 0, y0 >= 0, x0 + n <= width, y0 + n <= height, (y0 + n - 1)*rowBytes + (x0 + n)*4 <= bgra.count,
-              let setup = vDSP_create_fftsetup(log2n, FFTRadix(kFFTRadix2)) else { return 0 }
-        defer { vDSP_destroy_fftsetup(setup) }
+              let setup = spectrum.setup else { return 0 }
         var re = [Float](repeating: 0, count: n*n), im = re
         for y in 0..<n {
             for x in 0..<n {
@@ -376,7 +405,6 @@ struct SpoofCues: Sendable {
             }
         }
         let mean = re.reduce(0, +)/Float(n*n)
-        let hann = (0..<n).map { Float(0.5 - 0.5*cos(2*Double.pi*Double($0)/Double(n - 1))) } // square edges are no grid
         for y in 0..<n { for x in 0..<n { re[y*n + x] = (re[y*n + x] - mean)*hann[x]*hann[y] } }
         re.withUnsafeMutableBufferPointer { r in
             im.withUnsafeMutableBufferPointer { i in
@@ -384,19 +412,13 @@ struct SpoofCues: Sendable {
                 vDSP_fft2d_zip(setup, &split, 1, 0, log2n, log2n, FFTDirection(kFFTDirection_Forward))
             }
         }
-        var rings: [Int: [Double]] = [:]
-        for v in 0..<n {
-            for u in 0..<n {
-                let fu = u <= n/2 ? u : u - n, fv = v <= n/2 ? v : v - n, ring = Int(hypot(Double(fu), Double(fv)))
-                // Mid/high frequencies only, off the two axes (left there by lighting gradients and hair edges).
-                guard ring >= n/8, ring < n/2, abs(fu) > 1, abs(fv) > 1 else { continue }
-                rings[ring, default: []].append(hypot(Double(re[v*n + u]), Double(im[v*n + u])))
-            }
-        }
-        return rings.values.map { bins in
+        var peak = 0.0
+        for ring in rings {
+            let bins = ring.map { hypot(Double(re[$0]), Double(im[$0])) }
             let median = FaceMath.median(bins)
-            return median > 0 ? (bins.max() ?? 0)/median : 0
-        }.max() ?? 0
+            if median > 0 { peak = max(peak, (bins.max() ?? 0)/median) }
+        }
+        return peak
     }
 
     /// Sampled rows and columns of the aligned crop: lower forehead, cheeks, nose and mouth, not the eye band.
@@ -456,18 +478,24 @@ struct MatchPolicy: Sendable {
     var liveness = Liveness()
     var spoof = SpoofCues()
 
-    /// Best score among the faces of one frame; returns true once enough frames matched.
+    /// Count all hits for diagnostics, but require a continuous run of clean matches to accept.
+    private(set) var streak = 0
     mutating func add(_ score: Float) -> Bool {
         scored += 1
         best = max(best ?? score, score)
         if score >= Self.threshold { hits += 1 }
+        if score >= Self.threshold && spoof.cleanFrames > 0 { streak += 1 } else { resetFace() }
         return matched
     }
-    var matched: Bool { hits >= Self.framesNeeded }
-    var accepted: Bool { matched && liveness.live && spoof.denied == nil }
+    // A new face cannot inherit the previous face's evidence. Keep scan-wide screen denials.
+    mutating func resetFace() {
+        streak = 0; liveness = Liveness()
+    }
+    var matched: Bool { streak >= Self.framesNeeded }
+    var accepted: Bool { matched && liveness.live && spoof.denied == nil && spoof.cleanFrames >= Self.framesNeeded }
     func decision(cancelled: Bool) -> Decision {
         if spoof.denied != nil { return .nomatch }
-        if accepted { return .match }
+        if !cancelled && accepted { return .match }
         return !cancelled && scored >= Self.framesForNoMatch ? .nomatch : .unavailable
     }
 }
@@ -491,8 +519,41 @@ struct FrameReport: Sendable {
 
 enum CameraMode: Sendable { case enroll, compare([[Float]]) }
 
+// Keep per-frame preview work off the Lock Screen. Publish only stable changes of guidance.
+struct ScanGuidance {
+    enum Hint: Sendable { case scanning, center, lighting, closer, blink }
+    private var pending = Hint.scanning, shown = Hint.scanning, count = 0
+
+    mutating func change(to hint: Hint) -> Hint? {
+        if pending != hint { pending = hint; count = 0 }
+        count += 1
+        guard hint != shown, hint == .blink || count >= 4 else { return nil }
+        shown = hint
+        return hint
+    }
+}
+
+struct CameraTiming: Sendable {
+    let start: UInt64
+    private var cameraMS: UInt64?, frameMS: UInt64?, hitMS: UInt64?, stopMS: UInt64?
+
+    init(start: UInt64) { self.start = start }
+
+    mutating func cameraReady(at now: UInt64) { cameraMS = elapsed(to: now) }
+    mutating func frame(at now: UInt64) { frameMS = frameMS ?? elapsed(to: now) }
+    mutating func hit(at now: UInt64) { hitMS = hitMS ?? elapsed(to: now) }
+    mutating func stopped(from begin: UInt64, to now: UInt64) { stopMS = (now - begin)/1_000_000 }
+    private func elapsed(to now: UInt64) -> UInt64 { (now - start)/1_000_000 }
+
+    var summary: String {
+        func value(_ ms: UInt64?) -> String { ms.map { String($0) } ?? "-" }
+        return "camera_ms=\(value(cameraMS)) first_frame_ms=\(value(frameMS)) first_hit_ms=\(value(hitMS)) stop_ms=\(value(stopMS))"
+    }
+}
+
 struct CameraOutcome: Sendable {
     var reason: String
+    var timing = CameraTiming(start: 0)
     var gallery: [[Float]]?
     var coverage = 0.0, missingSectors = Enrollment.sectors
     var decision: Decision = .unavailable
@@ -521,7 +582,8 @@ final class FaceModel {
         tensor.withUnsafeBufferPointer { pointer.update(from: $0.baseAddress!, count: tensor.count) }
         let result = try model.prediction(from: MLDictionaryFeatureProvider(dictionary: ["input": MLFeatureValue(multiArray: array)]))
         guard let out = result.featureValue(for: "embedding")?.multiArrayValue, out.count == 512 else { return nil }
-        let values = (0..<512).map { out[$0].floatValue }
+        guard out.dataType == .float32, out.strides.last?.intValue == 1 else { return nil }
+        let values = out.withUnsafeBytes { Array($0.bindMemory(to: Float.self).prefix(512)) }
         return values.allSatisfy(\.isFinite) ? FaceMath.normalized(values) : nil
     }
 }
@@ -535,18 +597,25 @@ final class FaceCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
     private var session: AVCaptureSession?
     private var mode = CameraMode.enroll
     private var active = false, token = 0, lastFrame = 0.0, imageSize = CGSize(width: 16, height: 9)
+    private var timing = CameraTiming(start: 0)
+    private lazy var spectrum = SpoofCues.Spectrum()
+    private var guidance = ScanGuidance()
+    private var hint: (@Sendable (ScanGuidance.Hint) -> Void)?
     private var enrollment = Enrollment(), policy = MatchPolicy(), rejected: [String: Int] = [:], mainFace: CGRect?
     private var report: (@Sendable (FrameReport) -> Void)?, finished: (@Sendable (CameraOutcome) -> Void)?
 
     init(modelURL: @escaping @Sendable () -> URL?) { self.modelURL = modelURL }
 
-    /// `ready` receives the running session for the preview; `finished` is called exactly once.
-    func start(_ mode: CameraMode, seconds: Double, ready: @escaping @Sendable (SessionBox) -> Void,
-               report: @escaping @Sendable (FrameReport) -> Void, finished: @escaping @Sendable (CameraOutcome) -> Void) {
+    /// The optional preview callbacks are only for testing and enrollment. `finished` is called exactly once.
+    func start(_ mode: CameraMode, seconds: Double, ready: (@Sendable (SessionBox) -> Void)?,
+               report: (@Sendable (FrameReport) -> Void)?, hint: (@Sendable (ScanGuidance.Hint) -> Void)?,
+               finished: @escaping @Sendable (CameraOutcome) -> Void) {
+        let calledAt = uptime()
         queue.async { [self] in
             guard !active else { finished(.init(reason: "busy")); return }
+            timing = CameraTiming(start: calledAt)
             token += 1; active = true; self.mode = mode; self.report = report; self.finished = finished
-            enrollment = Enrollment(); policy = MatchPolicy(); rejected = [:]; mainFace = nil; lastFrame = 0
+            self.hint = hint; guidance = ScanGuidance(); lastFrame = 0
             if model == nil, let url = modelURL() { model = try? FaceModel(url: url) }
             guard model != nil else { finish("model_unavailable"); return }
             guard let device = Self.camera(),
@@ -564,8 +633,9 @@ final class FaceCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
             session.addInput(input); session.addOutput(output)
             session.commitConfiguration()
             session.startRunning()
+            timing.cameraReady(at: uptime())
             self.session = session
-            ready(SessionBox(session))
+            ready?(SessionBox(session))
             let current = token
             queue.asyncAfter(deadline: .now() + seconds) { [self] in
                 if active && token == current { finish("deadline") }
@@ -577,12 +647,17 @@ final class FaceCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
 
     private func finish(_ reason: String) {
         active = false; token += 1
-        session?.stopRunning(); session = nil
-        var outcome = CameraOutcome(reason: reason, rejected: rejected)
+        if let session {
+            let stoppingAt = uptime()
+            session.stopRunning()
+            timing.stopped(from: stoppingAt, to: uptime())
+            self.session = nil
+        }
+        var outcome = CameraOutcome(reason: reason, timing: timing, rejected: rejected)
         switch mode {
         case .enroll:
             outcome.coverage = enrollment.coverage; outcome.missingSectors = enrollment.missingSectors
-            if enrollment.centerDone { outcome.gallery = enrollment.gallery }
+            outcome.gallery = enrollment.completedGallery(reason: reason)
         case .compare:
             outcome.decision = policy.decision(cancelled: reason != "match" && reason != "deadline")
             outcome.best = policy.best; outcome.hits = policy.hits; outcome.scored = policy.scored
@@ -591,7 +666,8 @@ final class FaceCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
             outcome.denied = policy.spoof.denied
         }
         let callback = finished
-        finished = nil; report = nil
+        finished = nil; report = nil; hint = nil
+        mode = .enroll; enrollment = Enrollment(); policy = MatchPolicy(); mainFace = nil; rejected = [:]
         callback?(outcome)
     }
 
@@ -599,6 +675,7 @@ final class FaceCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
         let now = ProcessInfo.processInfo.systemUptime
         guard active, now - lastFrame >= 0.05, let pixel = CMSampleBufferGetImageBuffer(sampleBuffer),
               CVPixelBufferGetPixelFormatType(pixel) == kCVPixelFormatType_32BGRA else { return }
+        if lastFrame == 0 { timing.frame(at: uptime()) }
         lastFrame = now
         autoreleasepool { process(pixel) }
     }
@@ -622,32 +699,29 @@ final class FaceCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
             reject("vision_failed"); return
         }
         // The face nearest the centre first (owner choice), larger faces breaking ties.
-        let faces = (request.results ?? []).sorted { Self.key($0) < Self.key($1) }
-        guard !faces.isEmpty else { reject("no_face"); return }
-        var candidates: [Candidate] = [], reasons: [String] = []
-        CVPixelBufferLockBaseAddress(pixel, .readOnly)
+        let faces = request.results ?? []
+        guard let face = faces.min(by: { Self.key($0) < Self.key($1) }) else { reject("no_face"); return }
+        guard CVPixelBufferLockBaseAddress(pixel, .readOnly) == kCVReturnSuccess else { reject("image_unavailable"); return }
         defer { CVPixelBufferUnlockBaseAddress(pixel, .readOnly) }
         guard let base = CVPixelBufferGetBaseAddress(pixel) else { reject("image_unavailable"); return }
         let rowBytes = CVPixelBufferGetBytesPerRow(pixel)
         let buffer = UnsafeRawBufferPointer(start: base, count: rowBytes*height)
-        for face in faces.prefix(1) { // the face nearest the centre (owner choice)
-            let points: [FacePoint], aligned: FaceMath.Aligned
-            switch Self.prepare(face, bgra: buffer, width: width, height: height, rowBytes: rowBytes) {
-            case .success(let prepared): (points, aligned) = prepared
-            case .failure(let rejection): reasons.append(rejection.reason); continue
-            }
-            guard let vector = (try? model?.embed(aligned.tensor)) ?? nil else { reasons.append("model"); continue }
-            candidates.append(.init(face: face, points: points, vector: vector, eye: Self.eyeOpenness(face, width: width, height: height),
-                                    glare: comparing && SpoofCues.glare(aligned.tensor),
-                                    moire: comparing ? SpoofCues.moire(bgra: buffer, width: width, height: height, rowBytes: rowBytes,
-                                                                       face: face.boundingBox) : nil,
-                                    shape: comparing ? Self.shape(face, width: width, height: height, eyes: points) : nil))
+        let points: [FacePoint], aligned: FaceMath.Aligned
+        switch Self.prepare(face, bgra: buffer, width: width, height: height, rowBytes: rowBytes) {
+        case .success(let prepared): (points, aligned) = prepared
+        case .failure(let rejection): reject(rejection.reason, boxes: faces.map { box($0, matched: false) }); return
         }
-        if candidates.isEmpty { reject(reasons.first ?? "no_face", boxes: faces.map { box($0, matched: false) }); return }
+        guard let vector = try? model?.embed(aligned.tensor) else { reject("model"); return }
+        let candidate = Candidate(face: face, points: points, vector: vector,
+                                  eye: comparing ? Self.eyeOpenness(face, width: width, height: height) : nil,
+                                  glare: comparing && SpoofCues.glare(aligned.tensor),
+                                  moire: comparing ? SpoofCues.moire(bgra: buffer, width: width, height: height, rowBytes: rowBytes,
+                                                                     face: face.boundingBox, spectrum: spectrum) : nil,
+                                  shape: comparing ? Self.shape(face, width: width, height: height, eyes: points) : nil)
         switch mode {
-        case .enroll: enroll(candidates[0])
+        case .enroll: enroll(candidate)
         case .compare(let gallery):
-            compare(candidates, gallery: gallery, all: faces, devices: (rectangles.results ?? []).map(\.boundingBox))
+            compare(candidate, gallery: gallery, all: faces, devices: (rectangles.results ?? []).map(\.boundingBox))
         }
     }
 
@@ -670,8 +744,8 @@ final class FaceCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
         if enrollment.complete { finish("enrollment_complete") }
     }
 
-    private func compare(_ candidates: [Candidate], gallery: [[Float]], all: [VNFaceObservation], devices: [CGRect]) {
-        let c = candidates[0], score = FaceMath.best(c.vector, gallery: gallery)
+    private func compare(_ c: Candidate, gallery: [[Float]], all: [VNFaceObservation], devices: [CGRect]) {
+        let score = FaceMath.best(c.vector, gallery: gallery)
         policy.spoof.add(glare: c.glare, moire: c.moire, device: SpoofCues.device(face: c.face.boundingBox, rectangles: devices))
         if let denied = policy.spoof.denied {
             send(.init(message: tr("This looks like a photo or a screen."), boxes: all.map { box($0, matched: false) }, score: score))
@@ -681,15 +755,21 @@ final class FaceCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
         // phone, or two photos), liveness starts over: landmarks of two faces differ like depth (2026-12-09, owner +
         // phone passed the head turn in 5 frames).
         if let last = mainFace, FaceMath.overlap(last, c.face.boundingBox) < 0.5 {
-            policy.liveness = Liveness(); rejected["face_switch", default: 0] += 1
+            policy.resetFace(); rejected["face_switch", default: 0] += 1
         }
         mainFace = c.face.boundingBox
         _ = policy.add(score)
-        if score >= MatchPolicy.threshold { policy.liveness.add(eye: c.eye, h: FaceMath.pose(c.points).h, shape: c.shape) }
-        let message = !policy.matched ? (score >= MatchPolicy.threshold ? trf("Match (%lld/%lld frames).", policy.hits, MatchPolicy.framesNeeded) : tr("No match yet."))
-            : policy.liveness.live ? tr("Match, and signs of a live person.") : tr("Matched. Blink or turn your head a little.")
-        let id = ObjectIdentifier(c.face)
-        send(.init(message: message, boxes: all.map { box($0, matched: ObjectIdentifier($0) == id && score >= MatchPolicy.threshold) }, score: score))
+        if score >= MatchPolicy.threshold, policy.hits == 1 { timing.hit(at: uptime()) }
+        if policy.streak > 0 {
+            policy.liveness.add(eye: c.eye, h: FaceMath.pose(c.points).h, shape: c.shape)
+        }
+        if !policy.accepted { guide(policy.matched ? .blink : .scanning) }
+        if report != nil {
+            let message = !policy.matched ? (score >= MatchPolicy.threshold ? trf("Match (%lld/%lld frames).", policy.streak, MatchPolicy.framesNeeded) : tr("No match yet."))
+                : policy.liveness.live ? tr("Match, and signs of a live person.") : tr("Matched. Blink or turn your head a little.")
+            let id = ObjectIdentifier(c.face)
+            send(.init(message: message, boxes: all.map { box($0, matched: ObjectIdentifier($0) == id && score >= MatchPolicy.threshold) }, score: score))
+        }
         if policy.accepted { finish("match") }
     }
 
@@ -708,12 +788,26 @@ final class FaceCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
         return (a + b)/2
     }
 
-    private func send(_ r: FrameReport) { var r = r; r.imageSize = imageSize; report?(r) }
+    private func send(_ makeReport: @autoclosure () -> FrameReport) {
+        guard let report else { return }
+        var frame = makeReport(); frame.imageSize = imageSize; report(frame)
+    }
 
-    private func reject(_ reason: String, boxes: [FaceBox] = []) {
+    private func guide(_ next: ScanGuidance.Hint) {
+        if let hint, let change = guidance.change(to: next) { hint(change) }
+    }
+
+    private func reject(_ reason: String, boxes: @autoclosure () -> [FaceBox] = []) {
         rejected[reason, default: 0] += 1
+        policy.resetFace(); mainFace = nil
+        switch reason {
+        case "lighting": guide(.lighting)
+        case "too_small": guide(.closer)
+        case "no_face", "landmarks", "out_of_frame": guide(.center)
+        default: guide(.scanning)
+        }
         let enrolling: Bool = { if case .enroll = mode { return true } else { return false } }()
-        send(.init(message: Self.hint(reason), boxes: boxes,
+        send(.init(message: Self.hint(reason), boxes: boxes(),
                    covered: enrolling ? enrollment.covered : [], centerCount: enrollment.center.count))
     }
 

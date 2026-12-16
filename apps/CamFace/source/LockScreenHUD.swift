@@ -9,7 +9,7 @@ import SwiftUI
 // behind the Lock Screen and unlocking is unaffected.
 
 enum BadgeState: Equatable, Sendable {
-    case scanning, matched, failed(String)
+    case scanning, guidance(ScanGuidance.Hint), matched, failed(String)
 }
 
 struct LockScreenBadge: View {
@@ -21,14 +21,18 @@ struct LockScreenBadge: View {
     private var symbol: String { state == .matched ? "checkmark.circle" : "faceid" }
     private var tint: Color {
         switch state {
-        case .scanning: .white
+        case .scanning, .guidance: .white
         case .matched: .green
         case .failed: .red
         }
     }
     private var label: String {
         switch state {
-        case .scanning: tr("Scanning")
+        case .scanning, .guidance(.scanning): tr("Scanning")
+        case .guidance(.lighting): tr("Adjust lighting")
+        case .guidance(.center): tr("Face the camera")
+        case .guidance(.closer): tr("Move closer")
+        case .guidance(.blink): tr("Blink or turn")
         case .matched: tr("Recognized")
         case .failed(let text): text
         }
@@ -39,9 +43,10 @@ struct LockScreenBadge: View {
             Image(systemName: symbol)
                 .font(.system(size: 40, weight: .regular))
                 .foregroundStyle(tint)
-                .symbolEffect(.pulse, options: .repeating, isActive: state == .scanning && !reduceMotion)
+                .symbolEffect(.pulse, options: .repeating, isActive: (state == .scanning || state == .guidance(.scanning)) && !reduceMotion)
                 .contentTransition(.symbolEffect(.replace))
             Text(label)
+                .multilineTextAlignment(.center)
                 .font(.caption.weight(.medium))
                 .foregroundStyle(.white)
         }
@@ -65,7 +70,7 @@ private final class BadgePanel: NSPanel {
 }
 
 @MainActor final class LockScreenHUD {
-    nonisolated static let size = CGSize(width: 96, height: 92)
+    nonisolated static let size = CGSize(width: 136, height: 100)
     /// Gap between the bottom of the notch (or the top edge) and the badge.
     static let gap: CGFloat = 10
     private var panel: BadgePanel?
@@ -165,7 +170,10 @@ private final class BadgePanel: NSPanel {
         app.setActivationPolicy(.accessory)
         let hud = LockScreenHUD()
         Task { @MainActor in
-            hud.show(.scanning); try? await Task.sleep(for: .seconds(3))
+            hud.show(.scanning); try? await Task.sleep(for: .seconds(2))
+            for hint in [ScanGuidance.Hint.center, .lighting, .closer, .blink] {
+                hud.show(.guidance(hint)); try? await Task.sleep(for: .seconds(2))
+            }
             hud.show(.matched); try? await Task.sleep(for: .seconds(2))
             hud.show(.failed(tr("No match"))); try? await Task.sleep(for: .seconds(2))
             exit(0)

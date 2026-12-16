@@ -4,8 +4,8 @@
 # survive rebuilds (an ad-hoc signature changes with every build).
 set -eu
 umask 077
-version=1.6.1   # CFBundleShortVersionString; release tags are v<version>
-build_number=13
+version=1.7.0   # CFBundleShortVersionString; release tags are v<version>
+build_number=14
 here=$(CDPATH='' cd -- "$(dirname "$0")" && pwd)
 build="$here/build"
 rm -rf "$build"; mkdir -p "$build"
@@ -53,7 +53,8 @@ fi
 
 app="$build/CamFace.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp "$build/CamFace" "$app/Contents/MacOS/"
+# Keep the unstripped executable for diagnostics; sign only after stripping the shipping copy.
+xcrun strip -S -x -o "$app/Contents/MacOS/CamFace" "$build/CamFace"
 # Localized strings (en, vi) for CamFace and CamKit; Bundle.module finds them in Contents/Resources.
 for bundle in CamFace_CamFace.bundle CamKit_CamKit.bundle; do
     /usr/bin/ditto "$products/$bundle" "$app/Contents/Resources/$bundle"
@@ -65,7 +66,7 @@ if [ "${CAMFACE_BUNDLE_MODEL:-1}" != 0 ]; then
     /usr/bin/ditto "$model_src" "$app/Contents/Resources/facelivtv2-s-fp32.mlmodelc"
 fi
 # Dock icon: Liquid Glass Assets.car plus an AppIcon.icns fallback, from icon/AppIcon.icon.
-xcrun actool "$here/icon/AppIcon.icon" --compile "$app/Contents/Resources" --platform macosx \
+xcrun actool "$here/icon/AppIcon.icon" --compile "$app/Contents/Resources" --platform macosx --optimization space \
     --minimum-deployment-target 15.0 --app-icon AppIcon --output-partial-info-plist "$build/icon.plist" >/dev/null
 mkdir -p "$app/Contents/Helpers"
 /usr/bin/ditto "$vault" "$app/Contents/Helpers/CamFaceVault"
