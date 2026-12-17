@@ -625,9 +625,41 @@ enum SelfTest {
         check(e.complete && e.coverage == 1 && e.completedGallery(reason: "enrollment_complete")?.count == 11, "enroll-circle-complete")
         check(["locked", "deadline", "user_stop", "display-sleep"].allSatisfy { e.completedGallery(reason: $0) == nil }, "enroll-interrupted-keeps-gallery")
         var guide = ScanGuidance()
-        check(guide.change(to: .center) == nil && guide.change(to: .lighting) == nil && guide.change(to: .lighting) == nil
-              && guide.change(to: .lighting) == nil && guide.change(to: .lighting) == .lighting
-              && guide.change(to: .lighting) == nil && guide.change(to: .blink) == .blink, "guidance-stable-changes-only")
+        let ms: UInt64 = 1_000_000, grace = ScanGuidance.blinkGrace
+        check(guide.change(to: .center, at: 0) == nil && guide.change(to: .lighting, at: 1) == nil && guide.change(to: .lighting, at: 2) == nil
+              && guide.change(to: .lighting, at: 3) == nil && guide.change(to: .lighting, at: 4) == .lighting
+              && guide.change(to: .lighting, at: 5) == nil, "guidance-stable-changes-only")
+        // Early match: "Scanning" replaces the stale hint at once, then the blink request at the exact end of the grace.
+        guide.deadline = 12_000*ms
+        check(guide.change(to: .blink, at: 10) == .scanning && !guide.askingForBlink && guide.change(to: .blink, at: 9 + grace) == nil
+              && guide.change(to: .blink, at: 10 + grace) == .blink && guide.askingForBlink, "guidance-blink-grace-boundary")
+        // A new face after the grace is asked at once; other hints keep their debounce.
+        check((0..<3).allSatisfy { guide.change(to: .center, at: 20 + grace + UInt64($0)) == nil }
+              && guide.change(to: .center, at: 23 + grace) == .center && !guide.askingForBlink
+              && guide.change(to: .blink, at: 24 + grace) == .blink, "guidance-blink-grace-once-per-scan")
+        // Resets during the grace do not extend it; a new scan starts a new one.
+        var reset = ScanGuidance(), next = ScanGuidance()
+        reset.deadline = 12_000*ms; next.deadline = 12_000*ms
+        check(reset.change(to: .blink, at: 100) == nil && (0..<4).map { reset.change(to: .center, at: 101 + UInt64($0)) }.last == .center
+              && reset.change(to: .blink, at: 99 + grace) == .scanning && reset.change(to: .blink, at: 100 + grace) == .blink
+              && next.change(to: .blink, at: 100 + grace) == nil && !next.askingForBlink, "guidance-blink-grace-not-extended-by-reset")
+        // Late in a 5 s scan the grace shrinks to leave the 2 s reserve; inside the reserve the request comes at once.
+        var near = ScanGuidance(), edge = ScanGuidance(), late = ScanGuidance()
+        near.deadline = 5_000*ms; edge.deadline = 5_000*ms; late.deadline = 5_000*ms
+        check(near.change(to: .blink, at: 2_500*ms) == nil && near.change(to: .blink, at: 3_000*ms - 1) == nil
+              && near.change(to: .blink, at: 3_000*ms) == .blink, "guidance-blink-grace-keeps-reserve")
+        check(edge.change(to: .blink, at: 3_000*ms) == .blink && late.change(to: .blink, at: 4_900*ms) == .blink, "guidance-blink-late-at-once")
+        // A scan no longer than the reserve (no underflow) or an unknown deadline gets no grace.
+        var short = ScanGuidance(), unknown = ScanGuidance()
+        short.deadline = 2_000*ms
+        check(short.change(to: .blink, at: 200*ms) == .blink && unknown.change(to: .blink, at: 200*ms) == .blink, "guidance-blink-short-scan-at-once")
+        // Sweep match starts over a 5 s scan at 20 fps: asked at min(start + grace, deadline - reserve), else at once.
+        check(stride(from: UInt64(0), to: 5_000, by: 50).allSatisfy { start in
+            var g = ScanGuidance(), t = start*ms
+            g.deadline = 5_000*ms
+            while t < 10_000*ms, g.change(to: .blink, at: t) != .blink { t += 50*ms }
+            return t == (start >= 3_000 ? start : min(start + 800, 3_000))*ms && g.askingForBlink
+        }, "guidance-blink-sweep-keeps-reserve")
 
         // Liveness: a still photo (landmark jitter only) must not pass; a blink or a head turn must.
         var still = Liveness()

@@ -522,12 +522,33 @@ enum CameraMode: Sendable { case enroll, compare([[Float]]) }
 // Keep per-frame preview work off the Lock Screen. Publish only stable changes of guidance.
 struct ScanGuidance {
     enum Hint: Sendable { case scanning, center, lighting, closer, blink }
+    /// A natural blink or turn often completes liveness just after the match, so ask for one only after this long.
+    /// The request still comes at least `blinkReserve` before the scan deadline (time to notice, react within about
+    /// 1.4 s and be sampled a frame later), and at once when the match comes later. Guidance only: acceptance never
+    /// waits for it.
+    static let blinkGrace: UInt64 = 800_000_000, blinkReserve: UInt64 = 2_000_000_000
+    /// Scan deadline on the same clock as `now` (CLOCK_UPTIME_RAW nanoseconds); 0 (unknown) means no grace.
+    var deadline: UInt64 = 0
     private var pending = Hint.scanning, shown = Hint.scanning, count = 0
+    // Set once per scan, so a face reset cannot restart the grace and postpone the request indefinitely.
+    private var blinkDue: UInt64?
 
-    mutating func change(to hint: Hint) -> Hint? {
+    /// Whether the blink request is the published hint (Test Recognition shows the same decision).
+    var askingForBlink: Bool { shown == .blink }
+
+    /// `now` is CLOCK_UPTIME_RAW nanoseconds.
+    mutating func change(to requested: Hint, at now: UInt64) -> Hint? {
+        var hint = requested
+        if hint == .blink {
+            let latest = deadline > Self.blinkReserve ? deadline - Self.blinkReserve : 0
+            let due = blinkDue ?? min(now &+ Self.blinkGrace, max(now, latest))
+            blinkDue = due
+            if now < due { hint = .scanning }
+        }
         if pending != hint { pending = hint; count = 0 }
         count += 1
-        guard hint != shown, hint == .blink || count >= 4 else { return nil }
+        // A match replaces a stale hint at once, with "Scanning" during the grace, as the blink request did before.
+        guard hint != shown, requested == .blink || count >= 4 else { return nil }
         shown = hint
         return hint
     }
@@ -636,8 +657,9 @@ final class FaceCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
             timing.cameraReady(at: uptime())
             self.session = session
             ready?(SessionBox(session))
-            let current = token
-            queue.asyncAfter(deadline: .now() + seconds) { [self] in
+            let current = token, end = uptime() + UInt64(seconds*1_000_000_000)
+            guidance.deadline = end
+            queue.asyncAfter(deadline: DispatchTime(uptimeNanoseconds: end)) { [self] in
                 if active && token == current { finish("deadline") }
             }
         }
@@ -766,7 +788,9 @@ final class FaceCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
         if !policy.accepted { guide(policy.matched ? .blink : .scanning) }
         if report != nil {
             let message = !policy.matched ? (score >= MatchPolicy.threshold ? trf("Match (%lld/%lld frames).", policy.streak, MatchPolicy.framesNeeded) : tr("No match yet."))
-                : policy.liveness.live ? tr("Match, and signs of a live person.") : tr("Matched. Blink or turn your head a little.")
+                : policy.liveness.live ? tr("Match, and signs of a live person.")
+                : guidance.askingForBlink ? tr("Matched. Blink or turn your head a little.")
+                : tr("Scanning")
             let id = ObjectIdentifier(c.face)
             send(.init(message: message, boxes: all.map { box($0, matched: ObjectIdentifier($0) == id && score >= MatchPolicy.threshold) }, score: score))
         }
@@ -794,7 +818,8 @@ final class FaceCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
     }
 
     private func guide(_ next: ScanGuidance.Hint) {
-        if let hint, let change = guidance.change(to: next) { hint(change) }
+        // Also runs without a HUD callback, so Test Recognition's message follows the same decision.
+        if let change = guidance.change(to: next, at: uptime()), let hint { hint(change) }
     }
 
     private func reject(_ reason: String, boxes: @autoclosure () -> [FaceBox] = []) {
