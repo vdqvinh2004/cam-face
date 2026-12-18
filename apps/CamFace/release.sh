@@ -1,6 +1,8 @@
 #!/bin/sh
 # Builds the release assets into apps/CamFace/dist/:
 #   CamFace-<version>-macos-arm64.zip (+ .sha256)  the app, without the model; CamKit's updater reads these
+#   CamFace-<version>-macos-arm64.dmg (+ .sha256)  the same app as a drag-to-install disk image, the first download
+#                                                  (CamKit's make-dmg.sh, needs uv)
 #   facelivtv2-s-fp32.mlmodelc.zip (+ .sha256)     the model-1 asset: the model folder plus MODEL.md
 # Needs the project signing certificate: in-app updates accept only an app signed with that same leaf.
 set -eu
@@ -26,6 +28,10 @@ mkdir -p "$dist"
 check="$here/build/unzipped"
 /usr/bin/ditto -x -k "$dist/$name.zip" "$check"
 /usr/bin/codesign --verify --deep --strict "$check/CamFace.app"   # the signature must survive the archive; --deep as the updater checks
+camkit="$here/Packages/cam-kit"   # present while `swift package edit cam-kit` points at a local checkout
+[ -d "$camkit" ] || camkit="$here/.build/checkouts/cam-kit"
+rm -f "$dist/$name.dmg"
+sh "$camkit/scripts/make-dmg.sh" "$app" "$dist/$name.dmg" >/dev/null
 
 stage="$here/build/model-asset"
 mkdir -p "$stage"
@@ -35,5 +41,6 @@ rm -f "$dist/$model.zip"
 /usr/bin/ditto -c -k "$stage" "$dist/$model.zip"
 
 (cd "$dist" && /usr/bin/shasum -a 256 "$name.zip" > "$name.zip.sha256" \
+    && /usr/bin/shasum -a 256 "$name.dmg" > "$name.dmg.sha256" \
     && /usr/bin/shasum -a 256 "$model.zip" > "$model.zip.sha256" && cat ./*.sha256)
 printf 'RELEASE_OK %s\n' "$dist"

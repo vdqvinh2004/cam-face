@@ -160,7 +160,8 @@ trials are counted and displayed. Synthetic tests check policy, not accuracy aga
 
 ## Releases
 
-`sh apps/CamFace/release.sh` builds `dist/CamFace-<version>-macos-arm64.zip` (without the model) and the
+`sh apps/CamFace/release.sh` builds `dist/CamFace-<version>-macos-arm64.zip` (without the model, for in-app updates),
+the same app as the drag-to-install `CamFace-<version>-macos-arm64.dmg` (CamKit's `make-dmg.sh`, needs `uv`), and the
 `model-1` asset `facelivtv2-s-fp32.mlmodelc.zip`, each with a `.sha256`. It needs the project certificate,
 because in-app updates accept only an app signed with it.
 
